@@ -1,0 +1,522 @@
+"""Coordinator for the Chore Tracker integration."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import date, timedelta
+from typing import Any
+
+from homeassistant.components.todo import TodoItem, TodoItemStatus
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    DOMAIN,
+    EVENT_CONFETTI_TRIGGER,
+    EVENT_REWARD_APPROVED,
+    RecurrenceFrequency,
+    TaskType,
+)
+from .models import PersonProfile, Reward, RewardClaim, TaskMetadata
+from .store import ChoreTrackerStore
+
+_LOGGER = logging.getLogger(__name__)
+
+UPDATE_INTERVAL = timedelta(minutes=5)
+
+
+class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Coordinator to manage chore tracker data and business logic."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        store: ChoreTrackerStore,
+        config_entry: ConfigEntry,
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=DOMAIN,
+            update_interval=UPDATE_INTERVAL,
+            config_entry=config_entry,
+        )
+        self.store = store
+        self.config_entry = config_entry
+        self._todo_items: dict[str, list[TodoItem]] = {}  # person_entity_id -> todo items
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        """Fetch data and check recurring tasks."""
+        await self.async_check_recurring_tasks()
+        return self.store.get_all_data()
+
+    # Recurring task management
+    async def async_check_recurring_tasks(self) -> None:
+        """Check and create new instances of recurring tasks."""
+        now = dt_util.now()
+        today = now.date()
+
+        for task_meta in self.store.get_all_task_metadata():
+            if not task_meta.recurrence:
+                continue
+
+            if self._should_create_new_instance(task_meta, today):
+                await self._create_task_instance(task_meta, today)
+
+    def _should_create_new_instance(self, task_meta: TaskMetadata, today: date) -> bool:
+        """Determine if a new instance should be created."""
+        if not task_meta.recurrence:
+            return False
+
+        # Check if end date has passed
+        if task_meta.recurrence.end_date and today > task_meta.recurrence.end_date:
+            return False
+
+        # Check if already has incomplete instance for today
+        if self._has_incomplete_instance_today(task_meta.uid, today):
+            return False
+
+        freq = task_meta.recurrence.frequency
+
+        if freq == RecurrenceFrequency.DAILY:
+            return True
+
+        if freq == RecurrenceFrequency.WEEKLY:
+            return today.weekday() == 0  # Monday
+
+        if freq == RecurrenceFrequency.SPECIFIC_DAYS:
+            if task_meta.recurrence.days_of_week:
+                return today.weekday() in task_meta.recurrence.days_of_week
+
+        return False
+
+    def _has_incomplete_instance_today(self, template_uid: str, today: date) -> bool:
+        """Check if there's an incomplete instance for today."""
+        person_entity_id = None
+        task_meta = self.store.get_task_metadata(template_uid)
+        if task_meta:
+            person_entity_id = task_meta.assigned_to_person
+
+        if not person_entity_id or person_entity_id not in self._todo_items:
+            return False
+
+        # Check if any todo item for this person matches today
+        today_str = today.isoformat()
+        for item in self._todo_items[person_entity_id]:
+            if not item.uid:
+                continue
+            # Check if UID matches pattern {template_uid}_{date}
+            if item.uid.startswith(f"{template_uid}_") and today_str in item.uid:
+                if item.status != TodoItemStatus.COMPLETED:
+                    return True
+
+        return False
+
+    async def _create_task_instance(self, task_meta: TaskMetadata, today: date) -> None:
+        """Create a new instance of a recurring task."""
+        _LOGGER.debug(
+            "Creating new instance of recurring task %s for %s",
+            task_meta.uid,
+            today,
+        )
+        # Instance UID pattern: {template_uid}_{date}
+        instance_uid = f"{task_meta.uid}_{today.isoformat()}"
+
+        # Create task metadata for this instance
+        instance_meta = TaskMetadata(
+            uid=instance_uid,
+            task_type=task_meta.task_type,
+            points=task_meta.points,
+            recurrence=None,  # Instances don't have recurrence
+            assigned_to_person=task_meta.assigned_to_person,
+            assigned_by_person=task_meta.assigned_by_person,
+            up_for_grabs=task_meta.up_for_grabs,
+        )
+
+        await self.store.async_add_task_metadata(instance_meta)
+
+    # Point management
+    async def async_award_points(self, task_uid: str, person_entity_id: str) -> None:
+        """Award points for completing a task."""
+        task_meta = self.store.get_task_metadata(task_uid)
+        if not task_meta:
+            _LOGGER.warning("Task metadata not found for %s", task_uid)
+            return
+
+        # Check daily completion requirement
+        if task_meta.task_type == TaskType.DAILY_TASK:
+            if not await self._all_daily_tasks_complete(person_entity_id):
+                _LOGGER.info(
+                    "Not all daily tasks complete for %s, points not awarded yet",
+                    person_entity_id,
+                )
+                return
+
+        # Award points
+        profile = self.store.get_person_profile(person_entity_id)
+        if not profile:
+            _LOGGER.warning("Person profile not found for %s", person_entity_id)
+            return
+
+        profile.total_points += task_meta.points
+        task_meta.completed_at = dt_util.now()
+
+        await self.store.async_update_person_profile(profile)
+        await self.store.async_update_task_metadata(task_meta)
+
+        _LOGGER.info(
+            "Awarded %d points to %s for completing %s",
+            task_meta.points,
+            person_entity_id,
+            task_uid,
+        )
+
+        # Check if all daily tasks are now complete for confetti
+        if task_meta.task_type == TaskType.DAILY_TASK:
+            if await self._all_daily_tasks_complete(person_entity_id):
+                self.hass.bus.async_fire(
+                    EVENT_CONFETTI_TRIGGER,
+                    {
+                        "person": person_entity_id,
+                        "type": "daily_complete",
+                        "progress": 100,
+                    },
+                )
+
+    async def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
+        """Check if all daily tasks for today are complete."""
+        if person_entity_id not in self._todo_items:
+            return True
+
+        today = dt_util.now().date()
+        daily_tasks = []
+
+        for item in self._todo_items[person_entity_id]:
+            if not item.uid:
+                continue
+            task_meta = self.store.get_task_metadata(item.uid)
+            if not task_meta or task_meta.task_type != TaskType.DAILY_TASK:
+                continue
+
+            # Check if this task is for today
+            if self.is_task_for_today(item, today):
+                daily_tasks.append(item)
+
+        if not daily_tasks:
+            return True
+
+        return all(item.status == TodoItemStatus.COMPLETED for item in daily_tasks)
+
+    def is_task_for_today(self, item: TodoItem, today: date) -> bool:
+        """Check if a task is for today."""
+        # Check due date
+        if item.due:
+            if isinstance(item.due, date):
+                return item.due == today
+            return item.due.date() == today
+
+        # Check if UID contains today's date
+        if item.uid:
+            today_str = today.isoformat()
+            return today_str in item.uid
+        return False
+
+    # Task CRUD operations
+    async def async_create_task(
+        self,
+        person_entity_id: str,
+        item: TodoItem,
+        task_type: TaskType,
+        points: int,
+        recurrence: Any = None,
+        assigned_by: str | None = None,
+        up_for_grabs: bool = False,
+    ) -> None:
+        """Create a new task."""
+        if not item.uid:
+            _LOGGER.warning("Cannot create task without UID")
+            return
+
+        metadata = TaskMetadata(
+            uid=item.uid,
+            task_type=task_type,
+            points=points,
+            recurrence=recurrence,
+            assigned_to_person=person_entity_id,
+            assigned_by_person=assigned_by,
+            up_for_grabs=up_for_grabs,
+        )
+
+        await self.store.async_add_task_metadata(metadata)
+
+        # Add to todo items
+        if person_entity_id not in self._todo_items:
+            self._todo_items[person_entity_id] = []
+        self._todo_items[person_entity_id].append(item)
+
+    async def async_update_task(self, item: TodoItem) -> None:
+        """Update an existing task."""
+        if not item.uid:
+            _LOGGER.warning("Cannot update task without UID")
+            return
+
+        task_meta = self.store.get_task_metadata(item.uid)
+        if not task_meta:
+            return
+
+        # Update todo item in cache
+        person_id = task_meta.assigned_to_person
+        if person_id in self._todo_items:
+            for i, existing_item in enumerate(self._todo_items[person_id]):
+                if existing_item.uid == item.uid:
+                    self._todo_items[person_id][i] = item
+                    break
+
+    async def async_delete_task(self, uid: str) -> None:
+        """Delete a task."""
+        task_meta = self.store.get_task_metadata(uid)
+        if not task_meta:
+            return
+
+        # Remove from cache
+        person_id = task_meta.assigned_to_person
+        if person_id in self._todo_items:
+            self._todo_items[person_id] = [
+                item for item in self._todo_items[person_id] if item.uid != uid
+            ]
+
+        await self.store.async_remove_task_metadata(uid)
+
+    def get_task_status(self, uid: str) -> TodoItemStatus | None:
+        """Get the current status of a task."""
+        for items in self._todo_items.values():
+            for item in items:
+                if item.uid == uid:
+                    return item.status
+        return None
+
+    def get_person_tasks(self, person_entity_id: str) -> list[TodoItem]:
+        """Get all tasks for a person."""
+        return self._todo_items.get(person_entity_id, [])
+
+    def set_person_tasks(self, person_entity_id: str, items: list[TodoItem]) -> None:
+        """Set the todo items for a person."""
+        self._todo_items[person_entity_id] = items
+
+    # Reward management
+    async def async_create_reward(
+        self,
+        name: str,
+        description: str,
+        point_cost: int,
+        created_by: str,
+    ) -> str:
+        """Create a new reward."""
+        reward = Reward(
+            uid=str(uuid.uuid4()),
+            name=name,
+            description=description,
+            point_cost=point_cost,
+            created_by_person=created_by,
+        )
+
+        await self.store.async_add_reward(reward)
+        return reward.uid
+
+    async def async_claim_reward(
+        self,
+        reward_uid: str,
+        person_entity_id: str,
+    ) -> str:
+        """Create a reward claim pending approval."""
+        reward = self.store.get_reward(reward_uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+
+        if not reward.available:
+            raise ServiceValidationError("Reward is not available")
+
+        profile = self.store.get_person_profile(person_entity_id)
+        if not profile:
+            raise ServiceValidationError("Person profile not found")
+
+        # Validate sufficient points
+        available_points = (
+            profile.total_points
+            - profile.points_spent
+            - profile.points_pending_approval
+        )
+
+        if available_points < reward.point_cost:
+            raise ServiceValidationError(
+                f"Insufficient points. Need {reward.point_cost}, have {available_points}"
+            )
+
+        # Create claim
+        claim = RewardClaim(
+            uid=str(uuid.uuid4()),
+            reward_uid=reward_uid,
+            claimant_person=person_entity_id,
+            claimed_at=dt_util.now(),
+        )
+
+        # Update pending points
+        profile.points_pending_approval += reward.point_cost
+
+        await self.store.async_add_reward_claim(claim)
+        await self.store.async_update_person_profile(profile)
+
+        _LOGGER.info(
+            "Created reward claim %s for %s (reward: %s)",
+            claim.uid,
+            person_entity_id,
+            reward.name,
+        )
+
+        return claim.uid
+
+    async def async_approve_reward(
+        self,
+        claim_uid: str,
+        approver_person_entity_id: str,
+    ) -> None:
+        """Approve a reward claim."""
+        claim = self.store.get_reward_claim(claim_uid)
+        if not claim:
+            raise ServiceValidationError("Reward claim not found")
+
+        if claim.approved:
+            raise ServiceValidationError("Reward claim already approved")
+
+        reward = self.store.get_reward(claim.reward_uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+
+        profile = self.store.get_person_profile(claim.claimant_person)
+        if not profile:
+            raise ServiceValidationError("Person profile not found")
+
+        # Update claim
+        claim.approved = True
+        claim.approved_by_person = approver_person_entity_id
+        claim.approved_at = dt_util.now()
+
+        # Update points
+        profile.points_spent += reward.point_cost
+        profile.points_pending_approval -= reward.point_cost
+
+        await self.store.async_update_reward_claim(claim)
+        await self.store.async_update_person_profile(profile)
+
+        _LOGGER.info(
+            "Approved reward claim %s for %s (reward: %s)",
+            claim_uid,
+            claim.claimant_person,
+            reward.name,
+        )
+
+        # Fire confetti event
+        self.hass.bus.async_fire(
+            EVENT_CONFETTI_TRIGGER,
+            {
+                "person": claim.claimant_person,
+                "type": "reward_claimed",
+                "reward_name": reward.name,
+                "points": reward.point_cost,
+            },
+        )
+
+        # Fire reward approved event
+        self.hass.bus.async_fire(
+            EVENT_REWARD_APPROVED,
+            {
+                "claim_uid": claim_uid,
+                "person": claim.claimant_person,
+                "reward_uid": reward.uid,
+                "reward_name": reward.name,
+                "points": reward.point_cost,
+            },
+        )
+
+    async def async_deny_reward(self, claim_uid: str) -> None:
+        """Deny a reward claim."""
+        claim = self.store.get_reward_claim(claim_uid)
+        if not claim:
+            raise ServiceValidationError("Reward claim not found")
+
+        if claim.approved:
+            raise ServiceValidationError("Cannot deny an approved reward claim")
+
+        reward = self.store.get_reward(claim.reward_uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+
+        profile = self.store.get_person_profile(claim.claimant_person)
+        if not profile:
+            raise ServiceValidationError("Person profile not found")
+
+        # Release pending points
+        profile.points_pending_approval -= reward.point_cost
+
+        await self.store.async_update_person_profile(profile)
+        await self.store.async_remove_reward_claim(claim_uid)
+
+        _LOGGER.info(
+            "Denied reward claim %s for %s (reward: %s)",
+            claim_uid,
+            claim.claimant_person,
+            reward.name,
+        )
+
+    async def async_adjust_points(
+        self,
+        person_entity_id: str,
+        amount: int,
+        reason: str | None = None,
+    ) -> None:
+        """Manually adjust points for a person."""
+        profile = self.store.get_person_profile(person_entity_id)
+        if not profile:
+            raise ServiceValidationError("Person profile not found")
+
+        profile.total_points += amount
+
+        # Ensure points don't go negative
+        profile.total_points = max(profile.total_points, 0)
+
+        await self.store.async_update_person_profile(profile)
+
+        _LOGGER.info(
+            "Adjusted points for %s by %d (reason: %s)",
+            person_entity_id,
+            amount,
+            reason or "Manual adjustment",
+        )
+
+    # Person profile management
+    def get_person_profile(self, person_entity_id: str) -> PersonProfile | None:
+        """Get a person profile."""
+        return self.store.get_person_profile(person_entity_id)
+
+    async def async_create_person_profile(
+        self,
+        person_entity_id: str,
+        display_name: str,
+    ) -> None:
+        """Create a new person profile."""
+        profile = PersonProfile(
+            person_entity_id=person_entity_id,
+            display_name=display_name,
+        )
+        await self.store.async_add_person_profile(profile)
+
+    def restore_person_points(self, person_entity_id: str, total_points: int) -> None:
+        """Restore points from saved state (used by sensor restoration)."""
+        profile = self.store.get_person_profile(person_entity_id)
+        if profile:
+            profile.total_points = total_points

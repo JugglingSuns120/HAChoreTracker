@@ -1,8 +1,458 @@
-DOMAIN = "Chore_Tracker"
+"""The Chore Tracker integration."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components.todo import TodoItem, TodoItemStatus
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    ATTR_AMOUNT,
+    ATTR_APPROVER,
+    ATTR_ASSIGNED_BY,
+    ATTR_CLAIM_UID,
+    ATTR_DATE,
+    ATTR_DAYS_OF_WEEK,
+    ATTR_DESCRIPTION,
+    ATTR_DUE_DATE,
+    ATTR_END_DATE,
+    ATTR_FREQUENCY,
+    ATTR_NAME,
+    ATTR_PERSON,
+    ATTR_POINT_COST,
+    ATTR_POINTS,
+    ATTR_RECURRENCE,
+    ATTR_REWARD_UID,
+    ATTR_START_DATE,
+    ATTR_TASK_TYPE,
+    ATTR_UP_FOR_GRABS,
+    CONF_PERSONS,
+    DOMAIN,
+    SERVICE_ADJUST_POINTS,
+    SERVICE_APPROVE_REWARD,
+    SERVICE_ASSIGN_CHORE,
+    SERVICE_CLAIM_REWARD,
+    SERVICE_CREATE_REWARD,
+    SERVICE_CREATE_TASK,
+    SERVICE_DENY_REWARD,
+    SERVICE_GET_DAILY_VIEW,
+    SERVICE_GET_WEEKLY_VIEW,
+    RecurrenceFrequency,
+    TaskType,
+)
+from .coordinator import ChoreTrackerCoordinator
+from .models import RecurrencePattern
+from .store import ChoreTrackerStore
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = [Platform.TODO, Platform.SENSOR]
+
+type ChoreTrackerConfigEntry = ConfigEntry[ChoreTrackerCoordinator]
+
+# Service schemas
+ASSIGN_CHORE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_NAME): cv.string,
+        vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_ASSIGNED_BY): cv.entity_id,
+        vol.Optional(ATTR_DUE_DATE): cv.date,
+        vol.Optional(ATTR_UP_FOR_GRABS, default=False): cv.boolean,
+        vol.Optional(ATTR_RECURRENCE): vol.Schema(
+            {
+                vol.Required(ATTR_FREQUENCY): vol.In(
+                    [e.value for e in RecurrenceFrequency]
+                ),
+                vol.Optional(ATTR_DAYS_OF_WEEK): vol.All(
+                    cv.ensure_list, [vol.In(range(7))]
+                ),
+                vol.Optional(ATTR_END_DATE): cv.date,
+            }
+        ),
+    }
+)
+
+CREATE_TASK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_NAME): cv.string,
+        vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Required(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
+        vol.Optional(ATTR_DUE_DATE): cv.date,
+        vol.Optional(ATTR_DESCRIPTION): cv.string,
+        vol.Optional(ATTR_RECURRENCE): vol.Schema(
+            {
+                vol.Required(ATTR_FREQUENCY): vol.In(
+                    [e.value for e in RecurrenceFrequency]
+                ),
+                vol.Optional(ATTR_DAYS_OF_WEEK): vol.All(
+                    cv.ensure_list, [vol.In(range(7))]
+                ),
+                vol.Optional(ATTR_END_DATE): cv.date,
+            }
+        ),
+    }
+)
+
+CREATE_REWARD_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_NAME): cv.string,
+        vol.Required(ATTR_POINT_COST): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Required(ATTR_PERSON): cv.entity_id,  # creator
+        vol.Optional(ATTR_DESCRIPTION, default=""): cv.string,
+    }
+)
+
+CLAIM_REWARD_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_REWARD_UID): cv.string,
+        vol.Required(ATTR_PERSON): cv.entity_id,
+    }
+)
+
+APPROVE_REWARD_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CLAIM_UID): cv.string,
+        vol.Required(ATTR_APPROVER): cv.entity_id,
+    }
+)
+
+DENY_REWARD_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CLAIM_UID): cv.string,
+    }
+)
+
+ADJUST_POINTS_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Required(ATTR_AMOUNT): vol.Coerce(int),
+        vol.Optional(ATTR_DESCRIPTION): cv.string,
+    }
+)
+
+GET_DAILY_VIEW_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_DATE): cv.date,
+    }
+)
+
+GET_WEEKLY_VIEW_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_START_DATE): cv.date,
+    }
+)
 
 
-async def async_setup(hass, config):
-    hass.states.async_set("chore_tracker.world", "Paulus")
-
-    # Return boolean to indicate that initialization was successful.
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Set up the Chore Tracker component."""
+    hass.data.setdefault(DOMAIN, {})
     return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ChoreTrackerConfigEntry) -> bool:
+    """Set up Chore Tracker from a config entry."""
+    # Initialize storage
+    store = ChoreTrackerStore(hass, entry.entry_id)
+    try:
+        await store.async_load()
+    except OSError as err:
+        raise ConfigEntryNotReady(f"Failed to load storage: {err}") from err
+
+    # Create coordinator
+    coordinator = ChoreTrackerCoordinator(hass, store, entry)
+    await coordinator.async_config_entry_first_refresh()
+
+    # Store coordinator in runtime data
+    entry.runtime_data = coordinator
+
+    # Create person profiles for selected persons
+    selected_persons = entry.options.get(CONF_PERSONS, [])
+    for person_entity_id in selected_persons:
+        if not coordinator.get_person_profile(person_entity_id):
+            # Get person name from state
+            person_state = hass.states.get(person_entity_id)
+            if person_state:
+                display_name = person_state.attributes.get(
+                    "friendly_name", person_entity_id
+                )
+                await coordinator.async_create_person_profile(
+                    person_entity_id, display_name
+                )
+
+    # Register services
+    await async_setup_services(hass)
+
+    # Forward to platforms
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Listen for options updates
+    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload config entry when options change."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_setup_services(hass: HomeAssistant) -> None:
+    """Register integration services."""
+    if hass.services.has_service(DOMAIN, SERVICE_ASSIGN_CHORE):
+        return  # Services already registered
+
+    def get_coordinator(entry_id: str | None = None) -> ChoreTrackerCoordinator:
+        """Get coordinator from the first entry."""
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("Chore Tracker not configured")
+        entry = entries[0] if not entry_id else hass.config_entries.async_get_entry(entry_id)
+        if not entry:
+            raise ServiceValidationError("Chore Tracker entry not found")
+        return entry.runtime_data
+
+    async def async_assign_chore(call: ServiceCall) -> None:
+        """Assign a chore to a person."""
+        coordinator = get_coordinator()
+
+        recurrence = None
+        if ATTR_RECURRENCE in call.data:
+            rec_data = call.data[ATTR_RECURRENCE]
+            recurrence = RecurrencePattern(
+                frequency=RecurrenceFrequency(rec_data[ATTR_FREQUENCY]),
+                days_of_week=rec_data.get(ATTR_DAYS_OF_WEEK),
+                end_date=rec_data.get(ATTR_END_DATE),
+            )
+
+        # Create todo item
+        item = TodoItem(
+            uid=str(uuid.uuid4()),
+            summary=call.data[ATTR_NAME],
+            status=TodoItemStatus.NEEDS_ACTION,
+            due=call.data.get(ATTR_DUE_DATE),
+        )
+
+        await coordinator.async_create_task(
+            person_entity_id=call.data[ATTR_PERSON],
+            item=item,
+            task_type=TaskType.CHORE,
+            points=call.data[ATTR_POINTS],
+            recurrence=recurrence,
+            assigned_by=call.data.get(ATTR_ASSIGNED_BY),
+            up_for_grabs=call.data.get(ATTR_UP_FOR_GRABS, False),
+        )
+
+        await coordinator.async_request_refresh()
+
+    async def async_create_task(call: ServiceCall) -> None:
+        """Create a task."""
+        coordinator = get_coordinator()
+
+        recurrence = None
+        if ATTR_RECURRENCE in call.data:
+            rec_data = call.data[ATTR_RECURRENCE]
+            recurrence = RecurrencePattern(
+                frequency=RecurrenceFrequency(rec_data[ATTR_FREQUENCY]),
+                days_of_week=rec_data.get(ATTR_DAYS_OF_WEEK),
+                end_date=rec_data.get(ATTR_END_DATE),
+            )
+
+        item = TodoItem(
+            uid=str(uuid.uuid4()),
+            summary=call.data[ATTR_NAME],
+            status=TodoItemStatus.NEEDS_ACTION,
+            due=call.data.get(ATTR_DUE_DATE),
+            description=call.data.get(ATTR_DESCRIPTION),
+        )
+
+        await coordinator.async_create_task(
+            person_entity_id=call.data[ATTR_PERSON],
+            item=item,
+            task_type=TaskType(call.data[ATTR_TASK_TYPE]),
+            points=call.data[ATTR_POINTS],
+            recurrence=recurrence,
+        )
+
+        await coordinator.async_request_refresh()
+
+    async def async_create_reward(call: ServiceCall) -> None:
+        """Create a reward."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_create_reward(
+            name=call.data[ATTR_NAME],
+            description=call.data[ATTR_DESCRIPTION],
+            point_cost=call.data[ATTR_POINT_COST],
+            created_by=call.data[ATTR_PERSON],
+        )
+
+    async def async_claim_reward(call: ServiceCall) -> None:
+        """Claim a reward."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_claim_reward(
+            reward_uid=call.data[ATTR_REWARD_UID],
+            person_entity_id=call.data[ATTR_PERSON],
+        )
+
+    async def async_approve_reward(call: ServiceCall) -> None:
+        """Approve a reward claim."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_approve_reward(
+            claim_uid=call.data[ATTR_CLAIM_UID],
+            approver_person_entity_id=call.data[ATTR_APPROVER],
+        )
+
+    async def async_deny_reward(call: ServiceCall) -> None:
+        """Deny a reward claim."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_deny_reward(
+            claim_uid=call.data[ATTR_CLAIM_UID],
+        )
+
+    async def async_adjust_points(call: ServiceCall) -> None:
+        """Adjust points for a person."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_adjust_points(
+            person_entity_id=call.data[ATTR_PERSON],
+            amount=call.data[ATTR_AMOUNT],
+            reason=call.data.get(ATTR_DESCRIPTION),
+        )
+
+    async def async_get_daily_view(call: ServiceCall) -> dict[str, Any]:
+        """Get daily view for a person."""
+        coordinator = get_coordinator()
+
+        target_date = call.data.get(ATTR_DATE) or dt_util.now().date()
+        person_entity_id = call.data[ATTR_PERSON]
+
+        tasks = coordinator.get_person_tasks(person_entity_id)
+        daily_tasks = []
+        for task in tasks:
+            if task.uid and coordinator.is_task_for_today(task, target_date):
+                task_meta = coordinator.store.get_task_metadata(task.uid)
+                daily_tasks.append(
+                    {
+                        "uid": task.uid,
+                        "summary": task.summary,
+                        "status": task.status,
+                        "points": task_meta.points if task_meta else 0,
+                    }
+                )
+
+        profile = coordinator.get_person_profile(person_entity_id)
+
+        return {
+            "date": target_date.isoformat(),
+            "person": person_entity_id,
+            "tasks": daily_tasks,
+            "points_available": (
+                profile.total_points - profile.points_spent - profile.points_pending_approval
+                if profile
+                else 0
+            ),
+        }
+
+    async def async_get_weekly_view(call: ServiceCall) -> dict[str, Any]:
+        """Get weekly view for a person."""
+        coordinator = get_coordinator()
+
+        start_date = call.data.get(ATTR_START_DATE) or dt_util.now().date()
+        person_entity_id = call.data[ATTR_PERSON]
+
+        # Get tasks for 7 days
+        weekly_data = []
+        for i in range(7):
+            current_date = start_date + dt_util.dt.timedelta(days=i)
+            tasks = coordinator.get_person_tasks(person_entity_id)
+            daily_tasks = []
+            for task in tasks:
+                if task.uid and coordinator.is_task_for_today(task, current_date):
+                    task_meta = coordinator.store.get_task_metadata(task.uid)
+                    daily_tasks.append(
+                        {
+                            "uid": task.uid,
+                            "summary": task.summary,
+                            "status": task.status,
+                            "points": task_meta.points if task_meta else 0,
+                        }
+                    )
+            weekly_data.append(
+                {
+                    "date": current_date.isoformat(),
+                    "tasks": daily_tasks,
+                }
+            )
+
+        profile = coordinator.get_person_profile(person_entity_id)
+
+        return {
+            "start_date": start_date.isoformat(),
+            "person": person_entity_id,
+            "week": weekly_data,
+            "points_available": (
+                profile.total_points - profile.points_spent - profile.points_pending_approval
+                if profile
+                else 0
+            ),
+        }
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_ASSIGN_CHORE, async_assign_chore, schema=ASSIGN_CHORE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_CREATE_TASK, async_create_task, schema=CREATE_TASK_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_CREATE_REWARD, async_create_reward, schema=CREATE_REWARD_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_CLAIM_REWARD, async_claim_reward, schema=CLAIM_REWARD_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_APPROVE_REWARD, async_approve_reward, schema=APPROVE_REWARD_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_DENY_REWARD, async_deny_reward, schema=DENY_REWARD_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_ADJUST_POINTS, async_adjust_points, schema=ADJUST_POINTS_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_DAILY_VIEW,
+        async_get_daily_view,
+        schema=GET_DAILY_VIEW_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_WEEKLY_VIEW,
+        async_get_weekly_view,
+        schema=GET_WEEKLY_VIEW_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    _LOGGER.info("Chore Tracker services registered")

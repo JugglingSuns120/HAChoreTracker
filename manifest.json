@@ -1,6 +1,13 @@
 {
-  "domain": "Chore_Tracker",
-  "name": "Chore Tracker",
-  "description": "Track chores and tasks around the house.",
-  "version": "0.0.1"
+  "domain": "chore_tracker",
+  "name": "Chore tracker",
+  "codeowners": ["@yourusername"],
+  "config_flow": true,
+  "documentation": "https://github.com/yourusername/chore_tracker",
+  "integration_type": "helper",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "dependencies": ["person"],
+  "version": "0.1.0",
+  "quality_scale": "bronze"
 }

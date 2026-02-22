@@ -1,0 +1,262 @@
+# Service definitions for Chore Tracker
+
+assign_chore:
+  name: Assign chore
+  description: Assign a chore to a person
+  fields:
+    name:
+      name: Chore name
+      description: Name of the chore
+      required: true
+      example: "Clean your room"
+      selector:
+        text:
+    points:
+      name: Points
+      description: Point value for completing this chore
+      required: true
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 1000
+    person:
+      name: Assigned to
+      description: Person to assign this chore to
+      required: true
+      selector:
+        entity:
+          domain: person
+    assigned_by:
+      name: Assigned by
+      description: Person assigning this chore
+      required: false
+      selector:
+        entity:
+          domain: person
+    due_date:
+      name: Due date
+      description: When the chore is due
+      required: false
+      selector:
+        date:
+    up_for_grabs:
+      name: Up for grabs
+      description: Anyone can claim this chore
+      required: false
+      default: false
+      selector:
+        boolean:
+    recurrence:
+      name: Recurrence
+      description: How often this chore repeats
+      required: false
+      selector:
+        object:
+
+create_task:
+  name: Create task
+  description: Create a new task
+  fields:
+    name:
+      name: Task name
+      description: Name of the task
+      required: true
+      example: "Brush teeth"
+      selector:
+        text:
+    points:
+      name: Points
+      description: Point value for completing this task
+      required: true
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 1000
+    person:
+      name: Assigned to
+      description: Person to assign this task to
+      required: true
+      selector:
+        entity:
+          domain: person
+    task_type:
+      name: Task type
+      description: Type of task
+      required: true
+      example: "daily_task"
+      selector:
+        select:
+          options:
+            - "daily_task"
+            - "chore"
+            - "reward_goal"
+    due_date:
+      name: Due date
+      description: When the task is due
+      required: false
+      selector:
+        date:
+    description:
+      name: Description
+      description: Additional details about the task
+      required: false
+      selector:
+        text:
+          multiline: true
+    recurrence:
+      name: Recurrence
+      description: How often this task repeats
+      required: false
+      selector:
+        object:
+
+create_reward:
+  name: Create reward
+  description: Create a new reward
+  fields:
+    name:
+      name: Reward name
+      description: Name of the reward
+      required: true
+      example: "Ice cream trip"
+      selector:
+        text:
+    point_cost:
+      name: Point cost
+      description: How many points this reward costs
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 10000
+    person:
+      name: Created by
+      description: Person creating this reward
+      required: true
+      selector:
+        entity:
+          domain: person
+    description:
+      name: Description
+      description: Description of the reward
+      required: false
+      selector:
+        text:
+          multiline: true
+
+claim_reward:
+  name: Claim reward
+  description: Claim a reward (pending approval)
+  fields:
+    reward_uid:
+      name: Reward UID
+      description: Unique identifier of the reward to claim
+      required: true
+      example: "abc123"
+      selector:
+        text:
+    person:
+      name: Person
+      description: Person claiming the reward
+      required: true
+      selector:
+        entity:
+          domain: person
+
+approve_reward:
+  name: Approve reward
+  description: Approve a pending reward claim
+  fields:
+    claim_uid:
+      name: Claim UID
+      description: Unique identifier of the claim to approve
+      required: true
+      example: "xyz789"
+      selector:
+        text:
+    approver:
+      name: Approver
+      description: Person approving the claim
+      required: true
+      selector:
+        entity:
+          domain: person
+
+deny_reward:
+  name: Deny reward
+  description: Deny a pending reward claim
+  fields:
+    claim_uid:
+      name: Claim UID
+      description: Unique identifier of the claim to deny
+      required: true
+      example: "xyz789"
+      selector:
+        text:
+
+adjust_points:
+  name: Adjust points
+  description: Manually adjust points for a person
+  fields:
+    person:
+      name: Person
+      description: Person whose points to adjust
+      required: true
+      selector:
+        entity:
+          domain: person
+    amount:
+      name: Amount
+      description: Amount to adjust (positive or negative)
+      required: true
+      example: 50
+      selector:
+        number:
+          min: -10000
+          max: 10000
+    description:
+      name: Reason
+      description: Reason for the adjustment
+      required: false
+      example: "Bonus for helping sibling"
+      selector:
+        text:
+
+get_daily_view:
+  name: Get daily view
+  description: Get tasks for a specific day
+  fields:
+    person:
+      name: Person
+      description: Person to get tasks for
+      required: true
+      selector:
+        entity:
+          domain: person
+    date:
+      name: Date
+      description: Date to get tasks for (defaults to today)
+      required: false
+      selector:
+        date:
+
+get_weekly_view:
+  name: Get weekly view
+  description: Get tasks for a week
+  fields:
+    person:
+      name: Person
+      description: Person to get tasks for
+      required: true
+      selector:
+        entity:
+          domain: person
+    start_date:
+      name: Start date
+      description: First day of the week (defaults to today)
+      required: false
+      selector:
+        date:

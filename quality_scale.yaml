@@ -1,0 +1,16 @@
+# Quality scale compliance for Chore Tracker integration
+# Target: Bronze tier
+
+rules:
+  # Bronze tier rules (mandatory)
+  config-flow:
+    status: done
+    comment: UI configuration flow implemented with options flow for person selection
+
+  entity-unique-id:
+    status: done
+    comment: All entities have unique IDs based on config entry ID and person entity ID
+
+  action-setup:
+    status: exempt
+    comment: Integration uses services instead of custom actions

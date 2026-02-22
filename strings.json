@@ -1,0 +1,75 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up chore tracker",
+        "description": "Create a new chore tracker instance for your household"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only a single instance is allowed",
+      "no_persons_found": "No person entities found in Home Assistant"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure chore tracker",
+        "description": "Select which persons to track in the chore system",
+        "data": {
+          "persons": "Persons to track"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "points": {
+        "name": "Points"
+      }
+    },
+    "todo": {
+      "tasks_and_chores": {
+        "name": "Tasks and chores"
+      }
+    }
+  },
+  "services": {
+    "assign_chore": {
+      "name": "Assign chore",
+      "description": "Assign a chore to a person with point value"
+    },
+    "create_task": {
+      "name": "Create task",
+      "description": "Create a new task with specified type and points"
+    },
+    "create_reward": {
+      "name": "Create reward",
+      "description": "Create a new reward that can be claimed for points"
+    },
+    "claim_reward": {
+      "name": "Claim reward",
+      "description": "Claim a reward, pending parent approval"
+    },
+    "approve_reward": {
+      "name": "Approve reward",
+      "description": "Approve a pending reward claim and deduct points"
+    },
+    "deny_reward": {
+      "name": "Deny reward",
+      "description": "Deny a pending reward claim and release points"
+    },
+    "adjust_points": {
+      "name": "Adjust points",
+      "description": "Manually adjust points for a person"
+    },
+    "get_daily_view": {
+      "name": "Get daily view",
+      "description": "Get all tasks for a specific day"
+    },
+    "get_weekly_view": {
+      "name": "Get weekly view",
+      "description": "Get all tasks for a week"
+    }
+  }
+}
