@@ -24,18 +24,17 @@ from .const import (
     ATTR_CLAIM_UID,
     ATTR_CREATED_BY,
     ATTR_DATE,
-    ATTR_DAYS_OF_WEEK,
     ATTR_DESCRIPTION,
     ATTR_DUE_DATE,
-    ATTR_END_DATE,
-    ATTR_FREQUENCY,
     ATTR_INCLUDE_COMPLETED,
     ATTR_NAME,
     ATTR_PENDING_ONLY,
     ATTR_PERSON,
     ATTR_POINT_COST,
     ATTR_POINTS,
-    ATTR_RECURRENCE,
+    ATTR_RECURRENCE_DAYS_OF_WEEK,
+    ATTR_RECURRENCE_END_DATE,
+    ATTR_RECURRENCE_FREQUENCY,
     ATTR_REWARD_UID,
     ATTR_START_DATE,
     ATTR_STATUS,
@@ -81,17 +80,13 @@ ASSIGN_CHORE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_ASSIGNED_BY): cv.entity_id,
         vol.Optional(ATTR_DUE_DATE): cv.date,
         vol.Optional(ATTR_UP_FOR_GRABS, default=False): cv.boolean,
-        vol.Optional(ATTR_RECURRENCE): vol.Schema(
-            {
-                vol.Required(ATTR_FREQUENCY): vol.In(
-                    [e.value for e in RecurrenceFrequency]
-                ),
-                vol.Optional(ATTR_DAYS_OF_WEEK): vol.All(
-                    cv.ensure_list, [vol.In(range(7))]
-                ),
-                vol.Optional(ATTR_END_DATE): cv.date,
-            }
+        vol.Optional(ATTR_RECURRENCE_FREQUENCY): vol.In(
+            [e.value for e in RecurrenceFrequency]
         ),
+        vol.Optional(ATTR_RECURRENCE_DAYS_OF_WEEK): vol.All(
+            cv.ensure_list, [vol.In(range(7))]
+        ),
+        vol.Optional(ATTR_RECURRENCE_END_DATE): cv.date,
     }
 )
 
@@ -103,17 +98,13 @@ CREATE_TASK_SCHEMA = vol.Schema(
         vol.Required(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
         vol.Optional(ATTR_DUE_DATE): cv.date,
         vol.Optional(ATTR_DESCRIPTION): cv.string,
-        vol.Optional(ATTR_RECURRENCE): vol.Schema(
-            {
-                vol.Required(ATTR_FREQUENCY): vol.In(
-                    [e.value for e in RecurrenceFrequency]
-                ),
-                vol.Optional(ATTR_DAYS_OF_WEEK): vol.All(
-                    cv.ensure_list, [vol.In(range(7))]
-                ),
-                vol.Optional(ATTR_END_DATE): cv.date,
-            }
+        vol.Optional(ATTR_RECURRENCE_FREQUENCY): vol.In(
+            [e.value for e in RecurrenceFrequency]
         ),
+        vol.Optional(ATTR_RECURRENCE_DAYS_OF_WEEK): vol.All(
+            cv.ensure_list, [vol.In(range(7))]
+        ),
+        vol.Optional(ATTR_RECURRENCE_END_DATE): cv.date,
     }
 )
 
@@ -285,12 +276,11 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         coordinator = get_coordinator()
 
         recurrence = None
-        if ATTR_RECURRENCE in call.data:
-            rec_data = call.data[ATTR_RECURRENCE]
+        if ATTR_RECURRENCE_FREQUENCY in call.data:
             recurrence = RecurrencePattern(
-                frequency=RecurrenceFrequency(rec_data[ATTR_FREQUENCY]),
-                days_of_week=rec_data.get(ATTR_DAYS_OF_WEEK),
-                end_date=rec_data.get(ATTR_END_DATE),
+                frequency=RecurrenceFrequency(call.data[ATTR_RECURRENCE_FREQUENCY]),
+                days_of_week=call.data.get(ATTR_RECURRENCE_DAYS_OF_WEEK),
+                end_date=call.data.get(ATTR_RECURRENCE_END_DATE),
             )
 
         # Create todo item
@@ -318,12 +308,11 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         coordinator = get_coordinator()
 
         recurrence = None
-        if ATTR_RECURRENCE in call.data:
-            rec_data = call.data[ATTR_RECURRENCE]
+        if ATTR_RECURRENCE_FREQUENCY in call.data:
             recurrence = RecurrencePattern(
-                frequency=RecurrenceFrequency(rec_data[ATTR_FREQUENCY]),
-                days_of_week=rec_data.get(ATTR_DAYS_OF_WEEK),
-                end_date=rec_data.get(ATTR_END_DATE),
+                frequency=RecurrenceFrequency(call.data[ATTR_RECURRENCE_FREQUENCY]),
+                days_of_week=call.data.get(ATTR_RECURRENCE_DAYS_OF_WEEK),
+                end_date=call.data.get(ATTR_RECURRENCE_END_DATE),
             )
 
         item = TodoItem(

@@ -47,12 +47,30 @@ assign_chore:
       default: false
       selector:
         boolean:
-    recurrence:
-      name: Recurrence
+    recurrence_frequency:
+      name: Recurrence frequency
       description: How often this chore repeats
       required: false
       selector:
+        select:
+          options:
+            - "daily"
+            - "weekly"
+            - "specific_days"
+            - "one_time"
+    recurrence_days_of_week:
+      name: Recurrence days of week
+      description: Days of the week for recurrence (0=Monday, 6=Sunday). Required for specific_days frequency.
+      required: false
+      example: "[0, 2, 4]"
+      selector:
         object:
+    recurrence_end_date:
+      name: Recurrence end date
+      description: Date when recurrence stops (optional)
+      required: false
+      selector:
+        date:
 
 create_task:
   name: Create task
@@ -105,12 +123,30 @@ create_task:
       selector:
         text:
           multiline: true
-    recurrence:
-      name: Recurrence
+    recurrence_frequency:
+      name: Recurrence frequency
       description: How often this task repeats
       required: false
       selector:
+        select:
+          options:
+            - "daily"
+            - "weekly"
+            - "specific_days"
+            - "one_time"
+    recurrence_days_of_week:
+      name: Recurrence days of week
+      description: Days of the week for recurrence (0=Monday, 6=Sunday). Required for specific_days frequency.
+      required: false
+      example: "[0, 2, 4]"
+      selector:
         object:
+    recurrence_end_date:
+      name: Recurrence end date
+      description: Date when recurrence stops (optional)
+      required: false
+      selector:
+        date:
 
 create_reward:
   name: Create reward
