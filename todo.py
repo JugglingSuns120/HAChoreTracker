@@ -163,7 +163,7 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
 
                 item = TodoItem(
                     uid=task_meta.uid,
-                    summary=f"Task {task_meta.uid[:8]}",  # Placeholder, should be from service
+                    summary=task_meta.name,  # Use stored name from metadata
                     status=status,
                     description=" | ".join(description_parts),
                 )

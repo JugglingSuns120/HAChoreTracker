@@ -15,6 +15,14 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_CONFETTI_DAILY_COMPLETION,
+    CONF_CONFETTI_REWARD_APPROVAL,
+    CONF_ENABLE_CONFETTI,
+    CONF_UPDATE_INTERVAL,
+    DEFAULT_CONFETTI_DAILY_COMPLETION,
+    DEFAULT_CONFETTI_REWARD_APPROVAL,
+    DEFAULT_ENABLE_CONFETTI,
+    DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     EVENT_CONFETTI_TRIGGER,
     EVENT_REWARD_APPROVED,
@@ -39,11 +47,15 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         config_entry: ConfigEntry,
     ) -> None:
         """Initialize the coordinator."""
+        update_interval_minutes = config_entry.options.get(
+            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+        )
+
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=UPDATE_INTERVAL,
+            update_interval=timedelta(minutes=update_interval_minutes),
             config_entry=config_entry,
         )
         self.store = store
@@ -130,6 +142,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Create task metadata for this instance
         instance_meta = TaskMetadata(
             uid=instance_uid,
+            name=task_meta.name,  # Copy name from template
             task_type=task_meta.task_type,
             points=task_meta.points,
             recurrence=None,  # Instances don't have recurrence
@@ -179,14 +192,21 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Check if all daily tasks are now complete for confetti
         if task_meta.task_type == TaskType.DAILY_TASK:
             if await self._all_daily_tasks_complete(person_entity_id):
-                self.hass.bus.async_fire(
-                    EVENT_CONFETTI_TRIGGER,
-                    {
-                        "person": person_entity_id,
-                        "type": "daily_complete",
-                        "progress": 100,
-                    },
-                )
+                # Check if confetti is enabled
+                if (
+                    self.config_entry.options.get(CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI)
+                    and self.config_entry.options.get(
+                        CONF_CONFETTI_DAILY_COMPLETION, DEFAULT_CONFETTI_DAILY_COMPLETION
+                    )
+                ):
+                    self.hass.bus.async_fire(
+                        EVENT_CONFETTI_TRIGGER,
+                        {
+                            "person": person_entity_id,
+                            "type": "daily_complete",
+                            "progress": 100,
+                        },
+                    )
 
     async def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
         """Check if all daily tasks for today are complete."""
@@ -244,6 +264,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         metadata = TaskMetadata(
             uid=item.uid,
+            name=item.summary or f"Task {item.uid[:8]}",  # Use summary from TodoItem
             task_type=task_type,
             points=points,
             recurrence=recurrence,
@@ -268,6 +289,11 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         task_meta = self.store.get_task_metadata(item.uid)
         if not task_meta:
             return
+
+        # Update name if changed
+        if item.summary and item.summary != task_meta.name:
+            task_meta.name = item.summary
+            await self.store.async_update_task_metadata(task_meta)
 
         # Update todo item in cache
         person_id = task_meta.assigned_to_person
@@ -420,16 +446,22 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             reward.name,
         )
 
-        # Fire confetti event
-        self.hass.bus.async_fire(
-            EVENT_CONFETTI_TRIGGER,
-            {
-                "person": claim.claimant_person,
-                "type": "reward_claimed",
-                "reward_name": reward.name,
-                "points": reward.point_cost,
-            },
-        )
+        # Fire confetti event if enabled
+        if (
+            self.config_entry.options.get(CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI)
+            and self.config_entry.options.get(
+                CONF_CONFETTI_REWARD_APPROVAL, DEFAULT_CONFETTI_REWARD_APPROVAL
+            )
+        ):
+            self.hass.bus.async_fire(
+                EVENT_CONFETTI_TRIGGER,
+                {
+                    "person": claim.claimant_person,
+                    "type": "reward_claimed",
+                    "reward_name": reward.name,
+                    "points": reward.point_cost,
+                },
+            )
 
         # Fire reward approved event
         self.hass.bus.async_fire(
@@ -520,3 +552,136 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         profile = self.store.get_person_profile(person_entity_id)
         if profile:
             profile.total_points = total_points
+
+    # Data retrieval methods for services
+    def _combine_task_data(self, item: TodoItem, meta: TaskMetadata) -> dict[str, Any]:
+        """Combine TodoItem and TaskMetadata into a single dict."""
+        return {
+            "uid": item.uid,
+            "summary": meta.name,  # Use name from metadata as source of truth
+            "status": item.status.value if item.status else "needs_action",
+            "due": item.due.isoformat() if item.due else None,
+            "description": item.description,
+            "task_type": meta.task_type.value,
+            "points": meta.points,
+            "assigned_to_person": meta.assigned_to_person,
+            "assigned_by_person": meta.assigned_by_person,
+            "up_for_grabs": meta.up_for_grabs,
+            "created_at": meta.created_at.isoformat(),
+            "completed_at": meta.completed_at.isoformat() if meta.completed_at else None,
+            "recurrence": meta.recurrence.to_dict() if meta.recurrence else None,
+        }
+
+    def get_task_with_metadata(self, uid: str) -> dict[str, Any] | None:
+        """Get combined task data for a specific UID."""
+        # Search through all person task lists
+        for person_items in self._todo_items.values():
+            for item in person_items:
+                if item.uid == uid:
+                    meta = self.store.get_task_metadata(uid)
+                    if meta:
+                        return self._combine_task_data(item, meta)
+                    return None
+        return None
+
+    def get_all_tasks_filtered(
+        self,
+        person_entity_id: str | None = None,
+        task_type: TaskType | None = None,
+        status: str | None = None,
+        up_for_grabs: bool | None = None,
+        include_completed: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Get all tasks with optional filters."""
+        results = []
+
+        # Determine which person lists to search
+        if person_entity_id:
+            person_lists = {person_entity_id: self._todo_items.get(person_entity_id, [])}
+        else:
+            person_lists = self._todo_items
+
+        for person_id, items in person_lists.items():
+            for item in items:
+                if not item.uid:
+                    continue
+
+                meta = self.store.get_task_metadata(item.uid)
+                if not meta:
+                    continue
+
+                # Apply filters
+                if task_type and meta.task_type != task_type:
+                    continue
+
+                if status and item.status.value != status:
+                    continue
+
+                if up_for_grabs is not None and meta.up_for_grabs != up_for_grabs:
+                    continue
+
+                if not include_completed and item.status == TodoItemStatus.COMPLETED:
+                    continue
+
+                results.append(self._combine_task_data(item, meta))
+
+        return results
+
+    async def get_person_statistics(self, person_entity_id: str) -> dict[str, Any]:
+        """Get comprehensive statistics for a person."""
+        profile = self.store.get_person_profile(person_entity_id)
+        if not profile:
+            return {}
+
+        # Count active tasks
+        tasks = self._todo_items.get(person_entity_id, [])
+        active_tasks = [t for t in tasks if t.status != TodoItemStatus.COMPLETED]
+        active_count = len(active_tasks)
+
+        # Count completed tasks today
+        today = dt_util.now().date()
+        completed_today = [
+            t
+            for t in tasks
+            if t.status == TodoItemStatus.COMPLETED and self.is_task_for_today(t, today)
+        ]
+        completed_today_count = len(completed_today)
+
+        # Calculate total points available from active tasks
+        total_points_available = sum(
+            self.store.get_task_metadata(t.uid).points
+            for t in active_tasks
+            if t.uid and self.store.get_task_metadata(t.uid)
+        )
+
+        # Count pending reward claims
+        pending_claims = [
+            claim
+            for claim in self.store.get_all_reward_claims()
+            if claim.claimant_person == person_entity_id and not claim.approved
+        ]
+        pending_claims_count = len(pending_claims)
+
+        return {
+            "person_entity_id": person_entity_id,
+            "display_name": profile.display_name,
+            "points": {
+                "total_points": profile.total_points,
+                "points_spent": profile.points_spent,
+                "points_pending_approval": profile.points_pending_approval,
+                "points_available": (
+                    profile.total_points
+                    - profile.points_spent
+                    - profile.points_pending_approval
+                ),
+            },
+            "tasks": {
+                "active_count": active_count,
+                "completed_today_count": completed_today_count,
+                "total_points_available": total_points_available,
+            },
+            "pending_claims_count": pending_claims_count,
+            "all_daily_tasks_complete": await self._all_daily_tasks_complete(
+                person_entity_id
+            ),
+        }

@@ -4,6 +4,22 @@
       "user": {
         "title": "Set up chore tracker",
         "description": "Create a new chore tracker instance for your household"
+      },
+      "reconfigure": {
+        "title": "Reconfigure chore tracker",
+        "description": "Update chore tracker settings",
+        "data": {
+          "persons": "Persons to track",
+          "default_daily_task_points": "Default points for daily tasks",
+          "default_chore_points": "Default points for chores",
+          "default_reward_goal_points": "Default points for reward goals",
+          "update_interval": "Update interval (minutes)",
+          "enable_confetti": "Enable confetti animations",
+          "confetti_daily_completion": "Show confetti when all daily tasks complete",
+          "confetti_reward_approval": "Show confetti when reward approved",
+          "require_reward_approval": "Require approval for reward claims",
+          "auto_delete_completed_days": "Auto-delete completed tasks after (days, 0=never)"
+        }
       }
     },
     "abort": {
@@ -15,9 +31,18 @@
     "step": {
       "init": {
         "title": "Configure chore tracker",
-        "description": "Select which persons to track in the chore system",
+        "description": "Configure persons and system settings",
         "data": {
-          "persons": "Persons to track"
+          "persons": "Persons to track",
+          "default_daily_task_points": "Default points for daily tasks",
+          "default_chore_points": "Default points for chores",
+          "default_reward_goal_points": "Default points for reward goals",
+          "update_interval": "Update interval (minutes)",
+          "enable_confetti": "Enable confetti animations",
+          "confetti_daily_completion": "Show confetti when all daily tasks complete",
+          "confetti_reward_approval": "Show confetti when reward approved",
+          "require_reward_approval": "Require approval for reward claims",
+          "auto_delete_completed_days": "Auto-delete completed tasks after (days, 0=never)"
         }
       }
     }
@@ -70,6 +95,30 @@
     "get_weekly_view": {
       "name": "Get weekly view",
       "description": "Get all tasks for a week"
+    },
+    "get_task": {
+      "name": "Get task",
+      "description": "Get detailed information about a specific task"
+    },
+    "get_all_tasks": {
+      "name": "Get all tasks",
+      "description": "Get all tasks with optional filtering"
+    },
+    "get_rewards": {
+      "name": "Get rewards",
+      "description": "Get all rewards with optional filtering"
+    },
+    "get_reward_claims": {
+      "name": "Get reward claims",
+      "description": "Get reward claims with optional filtering"
+    },
+    "get_person_summary": {
+      "name": "Get person summary",
+      "description": "Get comprehensive summary for a person"
+    },
+    "get_up_for_grabs_tasks": {
+      "name": "Get up for grabs tasks",
+      "description": "Get all tasks marked as up for grabs"
     }
   }
 }

@@ -20,21 +20,27 @@ from .const import (
     ATTR_AMOUNT,
     ATTR_APPROVER,
     ATTR_ASSIGNED_BY,
+    ATTR_AVAILABLE_ONLY,
     ATTR_CLAIM_UID,
+    ATTR_CREATED_BY,
     ATTR_DATE,
     ATTR_DAYS_OF_WEEK,
     ATTR_DESCRIPTION,
     ATTR_DUE_DATE,
     ATTR_END_DATE,
     ATTR_FREQUENCY,
+    ATTR_INCLUDE_COMPLETED,
     ATTR_NAME,
+    ATTR_PENDING_ONLY,
     ATTR_PERSON,
     ATTR_POINT_COST,
     ATTR_POINTS,
     ATTR_RECURRENCE,
     ATTR_REWARD_UID,
     ATTR_START_DATE,
+    ATTR_STATUS,
     ATTR_TASK_TYPE,
+    ATTR_TASK_UID,
     ATTR_UP_FOR_GRABS,
     CONF_PERSONS,
     DOMAIN,
@@ -46,6 +52,12 @@ from .const import (
     SERVICE_CREATE_TASK,
     SERVICE_DENY_REWARD,
     SERVICE_GET_DAILY_VIEW,
+    SERVICE_GET_PERSON_SUMMARY,
+    SERVICE_GET_REWARDS,
+    SERVICE_GET_REWARD_CLAIMS,
+    SERVICE_GET_TASK,
+    SERVICE_GET_ALL_TASKS,
+    SERVICE_GET_UP_FOR_GRABS_TASKS,
     SERVICE_GET_WEEKLY_VIEW,
     RecurrenceFrequency,
     TaskType,
@@ -155,6 +167,44 @@ GET_WEEKLY_VIEW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_START_DATE): cv.date,
     }
 )
+
+GET_TASK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_TASK_UID): cv.string,
+    }
+)
+
+GET_ALL_TASKS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
+        vol.Optional(ATTR_STATUS): vol.In(["needs_action", "completed"]),
+        vol.Optional(ATTR_UP_FOR_GRABS): cv.boolean,
+        vol.Optional(ATTR_INCLUDE_COMPLETED, default=False): cv.boolean,
+    }
+)
+
+GET_REWARDS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_AVAILABLE_ONLY, default=True): cv.boolean,
+        vol.Optional(ATTR_CREATED_BY): cv.entity_id,
+    }
+)
+
+GET_REWARD_CLAIMS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_PENDING_ONLY, default=False): cv.boolean,
+    }
+)
+
+GET_PERSON_SUMMARY_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PERSON): cv.entity_id,
+    }
+)
+
+GET_UP_FOR_GRABS_SCHEMA = vol.Schema({})
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
@@ -419,6 +469,126 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             ),
         }
 
+    async def async_get_task(call: ServiceCall) -> dict[str, Any]:
+        """Get task details by UID."""
+        coordinator = get_coordinator()
+
+        task_data = coordinator.get_task_with_metadata(call.data[ATTR_TASK_UID])
+        if not task_data:
+            raise ServiceValidationError("Task not found")
+
+        return task_data
+
+    async def async_get_all_tasks(call: ServiceCall) -> dict[str, Any]:
+        """Get all tasks with optional filters."""
+        coordinator = get_coordinator()
+
+        task_type = None
+        if ATTR_TASK_TYPE in call.data:
+            task_type = TaskType(call.data[ATTR_TASK_TYPE])
+
+        tasks = coordinator.get_all_tasks_filtered(
+            person_entity_id=call.data.get(ATTR_PERSON),
+            task_type=task_type,
+            status=call.data.get(ATTR_STATUS),
+            up_for_grabs=call.data.get(ATTR_UP_FOR_GRABS),
+            include_completed=call.data.get(ATTR_INCLUDE_COMPLETED, False),
+        )
+
+        return {
+            "tasks": tasks,
+            "count": len(tasks),
+        }
+
+    async def async_get_rewards(call: ServiceCall) -> dict[str, Any]:
+        """Get all rewards with optional filters."""
+        coordinator = get_coordinator()
+
+        available_only = call.data.get(ATTR_AVAILABLE_ONLY, True)
+        created_by = call.data.get(ATTR_CREATED_BY)
+
+        if available_only:
+            rewards = coordinator.store.get_available_rewards()
+        else:
+            rewards = coordinator.store.get_all_rewards()
+
+        # Filter by creator if specified
+        if created_by:
+            rewards = [r for r in rewards if r.created_by_person == created_by]
+
+        return {
+            "rewards": [
+                {
+                    "uid": r.uid,
+                    "name": r.name,
+                    "description": r.description,
+                    "point_cost": r.point_cost,
+                    "created_by_person": r.created_by_person,
+                    "available": r.available,
+                }
+                for r in rewards
+            ],
+            "count": len(rewards),
+        }
+
+    async def async_get_reward_claims(call: ServiceCall) -> dict[str, Any]:
+        """Get reward claims with optional filters."""
+        coordinator = get_coordinator()
+
+        person_entity_id = call.data.get(ATTR_PERSON)
+        pending_only = call.data.get(ATTR_PENDING_ONLY, False)
+
+        if pending_only:
+            claims = coordinator.store.get_pending_reward_claims()
+        else:
+            claims = coordinator.store.get_all_reward_claims()
+
+        # Filter by person if specified
+        if person_entity_id:
+            claims = [c for c in claims if c.claimant_person == person_entity_id]
+
+        # Get reward names for the claims
+        claim_data = []
+        for claim in claims:
+            reward = coordinator.store.get_reward(claim.reward_uid)
+            claim_data.append(
+                {
+                    "uid": claim.uid,
+                    "reward_uid": claim.reward_uid,
+                    "reward_name": reward.name if reward else "Unknown",
+                    "claimant_person": claim.claimant_person,
+                    "claimed_at": claim.claimed_at.isoformat(),
+                    "approved": claim.approved,
+                    "approved_by_person": claim.approved_by_person,
+                    "approved_at": (
+                        claim.approved_at.isoformat() if claim.approved_at else None
+                    ),
+                }
+            )
+
+        return {
+            "claims": claim_data,
+            "count": len(claim_data),
+        }
+
+    async def async_get_person_summary(call: ServiceCall) -> dict[str, Any]:
+        """Get comprehensive person summary."""
+        coordinator = get_coordinator()
+
+        person_entity_id = call.data[ATTR_PERSON]
+        return await coordinator.get_person_statistics(person_entity_id)
+
+    async def async_get_up_for_grabs_tasks(call: ServiceCall) -> dict[str, Any]:
+        """Get all up-for-grabs tasks."""
+        coordinator = get_coordinator()
+
+        tasks = coordinator.get_all_tasks_filtered(up_for_grabs=True, include_completed=False)
+
+        return {
+            "tasks": tasks,
+            "count": len(tasks),
+        }
+
     hass.services.async_register(
         DOMAIN, SERVICE_ASSIGN_CHORE, async_assign_chore, schema=ASSIGN_CHORE_SCHEMA
     )
@@ -452,6 +622,48 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_WEEKLY_VIEW,
         async_get_weekly_view,
         schema=GET_WEEKLY_VIEW_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_TASK,
+        async_get_task,
+        schema=GET_TASK_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_ALL_TASKS,
+        async_get_all_tasks,
+        schema=GET_ALL_TASKS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_REWARDS,
+        async_get_rewards,
+        schema=GET_REWARDS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_REWARD_CLAIMS,
+        async_get_reward_claims,
+        schema=GET_REWARD_CLAIMS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_PERSON_SUMMARY,
+        async_get_person_summary,
+        schema=GET_PERSON_SUMMARY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_UP_FOR_GRABS_TASKS,
+        async_get_up_for_grabs_tasks,
+        schema=GET_UP_FOR_GRABS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
 

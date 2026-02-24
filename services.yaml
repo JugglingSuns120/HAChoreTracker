@@ -260,3 +260,113 @@ get_weekly_view:
       required: false
       selector:
         date:
+
+get_task:
+  name: Get task
+  description: Get detailed information about a specific task by UID
+  fields:
+    task_uid:
+      name: Task UID
+      description: Unique identifier of the task
+      required: true
+      example: "abc123-456"
+      selector:
+        text:
+
+get_all_tasks:
+  name: Get all tasks
+  description: Get all tasks with optional filtering
+  fields:
+    person:
+      name: Person
+      description: Filter by person (optional)
+      required: false
+      selector:
+        entity:
+          domain: person
+    task_type:
+      name: Task type
+      description: Filter by task type (optional)
+      required: false
+      selector:
+        select:
+          options:
+            - "daily_task"
+            - "chore"
+            - "reward_goal"
+    status:
+      name: Status
+      description: Filter by status (optional)
+      required: false
+      selector:
+        select:
+          options:
+            - "needs_action"
+            - "completed"
+    up_for_grabs:
+      name: Up for grabs
+      description: Filter by up-for-grabs status (optional)
+      required: false
+      selector:
+        boolean:
+    include_completed:
+      name: Include completed
+      description: Include completed tasks in results
+      required: false
+      default: false
+      selector:
+        boolean:
+
+get_rewards:
+  name: Get rewards
+  description: Get all rewards with optional filtering
+  fields:
+    available_only:
+      name: Available only
+      description: Show only available rewards
+      required: false
+      default: true
+      selector:
+        boolean:
+    created_by:
+      name: Created by
+      description: Filter by creator (optional)
+      required: false
+      selector:
+        entity:
+          domain: person
+
+get_reward_claims:
+  name: Get reward claims
+  description: Get reward claims with optional filtering
+  fields:
+    person:
+      name: Person
+      description: Filter by person (optional)
+      required: false
+      selector:
+        entity:
+          domain: person
+    pending_only:
+      name: Pending only
+      description: Show only pending claims
+      required: false
+      default: false
+      selector:
+        boolean:
+
+get_person_summary:
+  name: Get person summary
+  description: Get comprehensive summary for a person including points, tasks, and claims
+  fields:
+    person:
+      name: Person
+      description: Person to get summary for
+      required: true
+      selector:
+        entity:
+          domain: person
+
+get_up_for_grabs_tasks:
+  name: Get up for grabs tasks
+  description: Get all tasks marked as up for grabs that anyone can claim

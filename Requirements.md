@@ -16,3 +16,5 @@ Requirements:
 - Daily and weekly view of chores
 - A confetti explosion when progress is 100% or when a reward is claimed
 - Ability to create a profile for each person
+- Each chore shall be individually accessible in order to make a card on a dasahboard
+- The custom integration shall have a card in the integration list to enable configuration or ability to remove/reload integration.

@@ -37,6 +37,7 @@ class TaskMetadata:
     """Extended metadata for todo items."""
 
     uid: str
+    name: str
     task_type: TaskType
     points: int
     recurrence: RecurrencePattern | None
@@ -50,6 +51,7 @@ class TaskMetadata:
         """Convert to dictionary."""
         return {
             "uid": self.uid,
+            "name": self.name,
             "task_type": self.task_type,
             "points": self.points,
             "recurrence": self.recurrence.to_dict() if self.recurrence else None,
@@ -65,6 +67,7 @@ class TaskMetadata:
         """Create from dictionary."""
         return cls(
             uid=data["uid"],
+            name=data.get("name", f"Task {data['uid'][:8]}"),  # Fallback for old data
             task_type=TaskType(data["task_type"]),
             points=data["points"],
             recurrence=RecurrencePattern.from_dict(data["recurrence"]) if data.get("recurrence") else None,
