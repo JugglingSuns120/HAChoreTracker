@@ -47,6 +47,7 @@ from .const import (
     SERVICE_APPROVE_REWARD,
     SERVICE_ASSIGN_CHORE,
     SERVICE_CLAIM_REWARD,
+    SERVICE_CLAIM_TASK,
     SERVICE_CREATE_REWARD,
     SERVICE_CREATE_TASK,
     SERVICE_DENY_REWARD,
@@ -61,6 +62,7 @@ from .const import (
     RecurrenceFrequency,
     TaskType,
 )
+from .frontend import async_register_frontend
 from .coordinator import ChoreTrackerCoordinator
 from .models import RecurrencePattern
 from .store import ChoreTrackerStore
@@ -197,6 +199,13 @@ GET_PERSON_SUMMARY_SCHEMA = vol.Schema(
 
 GET_UP_FOR_GRABS_SCHEMA = vol.Schema({})
 
+CLAIM_TASK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_TASK_UID): cv.string,
+        vol.Required(ATTR_PERSON): cv.entity_id,
+    }
+)
+
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Set up the Chore Tracker component."""
@@ -236,6 +245,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreTrackerConfigEntry)
 
     # Register services
     await async_setup_services(hass)
+
+    # Register frontend resources (Lovelace card)
+    await async_register_frontend(hass)
 
     # Forward to platforms
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -578,6 +590,17 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             "count": len(tasks),
         }
 
+    async def async_claim_task(call: ServiceCall) -> None:
+        """Claim an up-for-grabs task."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_claim_task(
+            task_uid=call.data[ATTR_TASK_UID],
+            person_entity_id=call.data[ATTR_PERSON],
+        )
+
+        await coordinator.async_request_refresh()
+
     hass.services.async_register(
         DOMAIN, SERVICE_ASSIGN_CHORE, async_assign_chore, schema=ASSIGN_CHORE_SCHEMA
     )
@@ -654,6 +677,9 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         async_get_up_for_grabs_tasks,
         schema=GET_UP_FOR_GRABS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_CLAIM_TASK, async_claim_task, schema=CLAIM_TASK_SCHEMA
     )
 
     _LOGGER.info("Chore Tracker services registered")

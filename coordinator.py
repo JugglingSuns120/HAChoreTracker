@@ -627,6 +627,44 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return results
 
+    async def async_claim_task(
+        self,
+        task_uid: str,
+        person_entity_id: str,
+    ) -> None:
+        """Claim an up-for-grabs task for a person."""
+        task_meta = self.store.get_task_metadata(task_uid)
+        if not task_meta:
+            raise ServiceValidationError("Task not found")
+
+        if not task_meta.up_for_grabs:
+            raise ServiceValidationError("Task is not up for grabs")
+
+        old_person = task_meta.assigned_to_person
+
+        # Update task metadata
+        task_meta.assigned_to_person = person_entity_id
+        task_meta.up_for_grabs = False  # No longer claimable after being claimed
+
+        await self.store.async_update_task_metadata(task_meta)
+
+        # Move todo item from old person's list to new person's list
+        if old_person in self._todo_items:
+            for item in self._todo_items[old_person]:
+                if item.uid == task_uid:
+                    self._todo_items[old_person].remove(item)
+                    if person_entity_id not in self._todo_items:
+                        self._todo_items[person_entity_id] = []
+                    self._todo_items[person_entity_id].append(item)
+                    break
+
+        _LOGGER.info(
+            "Task %s claimed by %s (was assigned to %s)",
+            task_uid,
+            person_entity_id,
+            old_person,
+        )
+
     async def get_person_statistics(self, person_entity_id: str) -> dict[str, Any]:
         """Get comprehensive statistics for a person."""
         profile = self.store.get_person_profile(person_entity_id)

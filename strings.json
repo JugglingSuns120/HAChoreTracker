@@ -119,6 +119,10 @@
     "get_up_for_grabs_tasks": {
       "name": "Get up for grabs tasks",
       "description": "Get all tasks marked as up for grabs"
+    },
+    "claim_task": {
+      "name": "Claim task",
+      "description": "Claim an up-for-grabs task and assign it to a person"
     }
   }
 }

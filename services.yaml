@@ -406,3 +406,22 @@ get_person_summary:
 get_up_for_grabs_tasks:
   name: Get up for grabs tasks
   description: Get all tasks marked as up for grabs that anyone can claim
+
+claim_task:
+  name: Claim task
+  description: Claim an up-for-grabs task, assigning it to the specified person
+  fields:
+    task_uid:
+      name: Task UID
+      description: Unique identifier of the task to claim
+      required: true
+      example: "abc123-456"
+      selector:
+        text:
+    person:
+      name: Person
+      description: Person claiming the task
+      required: true
+      selector:
+        entity:
+          domain: person

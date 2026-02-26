@@ -21,6 +21,7 @@ SERVICE_GET_REWARDS = "get_rewards"
 SERVICE_GET_REWARD_CLAIMS = "get_reward_claims"
 SERVICE_GET_PERSON_SUMMARY = "get_person_summary"
 SERVICE_GET_UP_FOR_GRABS_TASKS = "get_up_for_grabs_tasks"
+SERVICE_CLAIM_TASK = "claim_task"
 
 # Service fields
 ATTR_NAME = "name"

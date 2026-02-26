@@ -1,0 +1,126 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+This is a Home Assistant custom integration called "Chore Tracker" - a family task and chore management system with a points-based reward system. It creates todo lists and point tracking sensors for each family member, allowing parents to assign chores, track completion, and manage rewards.
+
+## Development Commands
+
+Since this is a Home Assistant custom integration running inside a Home Assistant dev container:
+
+```bash
+# Restart Home Assistant to pick up changes
+ha core restart
+
+# View logs
+ha core logs
+
+# Check integration loading
+ha core check
+```
+
+For code quality (run from the Home Assistant core directory, not the custom_components folder):
+```bash
+# Lint with ruff
+ruff check homeassistant/components/chore_tracker
+
+# Type check
+mypy homeassistant/components/chore_tracker
+
+# Format
+ruff format homeassistant/components/chore_tracker
+```
+
+## Architecture
+
+### Data Flow
+```
+Config Flow → Coordinator → Store → Home Assistant Storage
+                 ↓
+            Platforms (Todo, Sensor)
+                 ↓
+            Services (for external API calls)
+```
+
+### Core Components
+
+**`coordinator.py`** - `ChoreTrackerCoordinator` is the central business logic hub:
+- Manages task CRUD operations and points awarding
+- Handles recurring task generation (daily/weekly/specific days)
+- Controls reward claim workflow (claim → approve/deny)
+- Fires confetti events on completion milestones
+- Maintains in-memory cache of todo items (`_todo_items` dict)
+
+**`store.py`** - `ChoreTrackerStore` handles persistence:
+- Uses Home Assistant's `Store` class for JSON file storage
+- Data keyed by config entry ID: `chore_tracker.{entry_id}`
+- Four collections: `persons`, `task_metadata`, `rewards`, `reward_claims`
+- All write operations use async lock for thread safety
+
+**`models.py`** - Dataclasses with serialization:
+- `TaskMetadata` - Extended task info (points, recurrence, assignment)
+- `PersonProfile` - Points tracking (total, spent, pending)
+- `Reward` / `RewardClaim` - Reward definitions and claim workflow
+- `RecurrencePattern` - Task repetition configuration
+
+### Platform Entities
+
+**`todo.py`** - `ChoreTrackerTodoList`:
+- One todo list entity per tracked person
+- Supports create/update/delete with due dates and descriptions
+- Points awarded automatically when task status changes to completed
+- Syncs with task metadata from store on coordinator updates
+
+**`sensor.py`** - `ChoreTrackerPointsSensor`:
+- Tracks total points per person
+- Exposes `points_spent`, `points_pending_approval`, `points_available` as attributes
+- Uses `RestoreEntity` to persist points across HA restarts
+
+### Key Business Rules
+
+1. **Daily task points**: Only awarded when ALL daily tasks for a person are completed
+2. **Reward claims**: Require parent approval before points are deducted
+3. **Recurring tasks**: Coordinator creates new instances based on recurrence pattern
+4. **Up for grabs**: Tasks can be claimable by anyone (not yet fully implemented)
+
+### Services
+
+The integration exposes 14 services for frontend/automation interaction:
+- Task management: `assign_chore`, `create_task`, `get_task`, `get_all_tasks`, `get_up_for_grabs_tasks`
+- View services: `get_daily_view`, `get_weekly_view`, `get_person_summary`
+- Rewards: `create_reward`, `claim_reward`, `approve_reward`, `deny_reward`, `get_rewards`, `get_reward_claims`
+- Points: `adjust_points`
+
+Services with `SupportsResponse.ONLY` return data (for use in templates/scripts).
+
+### Events
+
+- `chore_tracker_confetti_trigger` - Fired on daily completion or reward approval
+- `chore_tracker_reward_approved` - Fired when reward claim is approved
+
+## Configuration
+
+Single instance only. Configuration stored in `entry.options`:
+- `persons`: List of person entity IDs to track
+- Default point values for tasks/chores/rewards
+- Confetti animation toggles
+- Auto-delete interval for completed tasks
+
+## File Dependencies
+
+```
+__init__.py → coordinator.py → store.py → models.py
+     ↓                              ↓
+config_flow.py                   const.py
+     ↓
+todo.py, sensor.py (platforms)
+```
+
+## Integration with Home Assistant
+
+- Depends on `person` domain (required in manifest)
+- Uses person entity IDs as primary keys for tracking
+- Integration type: `helper` (utility integration)
+- Quality scale target: Bronze
