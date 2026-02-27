@@ -1,4 +1,4 @@
-"""Frontend registration for Chore Tracker Lovelace card."""
+"""Frontend registration for Chore Tracker Lovelace cards."""
 
 from __future__ import annotations
 
@@ -13,8 +13,11 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-URL_BASE = f"/{DOMAIN}_static"
-CARD_FILENAME = "chore-tracker-card.js"
+URL_BASE = f"/chore_tracker_static"
+CARD_FILES = [
+    "chore-tracker-card.js",
+    "chore-tracker-task-list-card.js",
+]
 
 
 async def async_register_frontend(hass: HomeAssistant) -> None:
@@ -36,11 +39,10 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
     )
     _LOGGER.debug("Registered static path: %s -> %s", URL_BASE, www_path)
 
-    # Register the card JS as an extra module to be loaded by frontend
-    url = f"{URL_BASE}/{CARD_FILENAME}"
-    add_extra_js_url(hass, url, es5=False)
-    _LOGGER.info(
-        "Chore Tracker card registered at %s (may require browser refresh)", url
-    )
+    # Register all card JS files as extra modules to be loaded by frontend
+    for card_file in CARD_FILES:
+        url = f"{URL_BASE}/{card_file}"
+        add_extra_js_url(hass, url, es5=False)
+        _LOGGER.info("Registered Lovelace card: %s", url)
 
     hass.data[f"{DOMAIN}_frontend_registered"] = True

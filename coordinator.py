@@ -559,7 +559,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return {
             "uid": item.uid,
             "summary": meta.name,  # Use name from metadata as source of truth
-            "status": item.status.value if item.status else "needs_action",
+            "status": str(item.status) if item.status else "needs_action",
             "due": item.due.isoformat() if item.due else None,
             "description": item.description,
             "task_type": meta.task_type.value,
@@ -614,7 +614,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if task_type and meta.task_type != task_type:
                     continue
 
-                if status and item.status.value != status:
+                if status and str(item.status) != status:
                     continue
 
                 if up_for_grabs is not None and meta.up_for_grabs != up_for_grabs:
