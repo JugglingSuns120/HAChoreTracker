@@ -13,7 +13,7 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-URL_BASE = f"/chore_tracker_static"
+URL_BASE = "/chore_tracker_static"
 CARD_FILES = [
     "chore-tracker-card.js",
     "chore-tracker-task-list-card.js",
