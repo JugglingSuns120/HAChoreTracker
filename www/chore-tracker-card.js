@@ -600,9 +600,13 @@ class ChoreTrackerCardEditor extends HTMLElement {
   }
 }
 
-// Register custom elements
-customElements.define("chore-tracker-card", ChoreTrackerCard);
-customElements.define("chore-tracker-card-editor", ChoreTrackerCardEditor);
+// Register custom elements (with guards to prevent duplicate registration)
+if (!customElements.get("chore-tracker-card")) {
+  customElements.define("chore-tracker-card", ChoreTrackerCard);
+}
+if (!customElements.get("chore-tracker-card-editor")) {
+  customElements.define("chore-tracker-card-editor", ChoreTrackerCardEditor);
+}
 
 console.info(
   "%c CHORE-TRACKER-CARD %c v1.0.0 ",

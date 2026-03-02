@@ -62,7 +62,7 @@ from .const import (
     RecurrenceFrequency,
     TaskType,
 )
-from .frontend import async_register_frontend
+from .frontend import async_register_frontend, async_unregister_frontend
 from .coordinator import ChoreTrackerCoordinator
 from .models import RecurrencePattern
 from .store import ChoreTrackerStore
@@ -260,7 +260,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreTrackerConfigEntry)
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+    # Clean up frontend registration tracking if this is the last entry
+    if unload_ok:
+        remaining_entries = [
+            e for e in hass.config_entries.async_entries(DOMAIN)
+            if e.entry_id != entry.entry_id
+        ]
+        if not remaining_entries:
+            async_unregister_frontend(hass)
+
+    return unload_ok
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

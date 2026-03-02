@@ -880,12 +880,16 @@ class ChoreTrackerTaskListCardEditor extends HTMLElement {
   }
 }
 
-// Register custom elements
-customElements.define("chore-tracker-task-list-card", ChoreTrackerTaskListCard);
-customElements.define(
-  "chore-tracker-task-list-card-editor",
-  ChoreTrackerTaskListCardEditor
-);
+// Register custom elements (with guards to prevent duplicate registration)
+if (!customElements.get("chore-tracker-task-list-card")) {
+  customElements.define("chore-tracker-task-list-card", ChoreTrackerTaskListCard);
+}
+if (!customElements.get("chore-tracker-task-list-card-editor")) {
+  customElements.define(
+    "chore-tracker-task-list-card-editor",
+    ChoreTrackerTaskListCardEditor
+  );
+}
 
 console.info(
   "%c CHORE-TRACKER-TASK-LIST-CARD %c v1.0.0 ",
