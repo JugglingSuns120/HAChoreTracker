@@ -361,6 +361,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             repeatable=call.data[ATTR_REPEATABLE],
         )
 
+        await coordinator.async_request_refresh()
+
     async def async_claim_reward(call: ServiceCall) -> None:
         """Claim a reward."""
         coordinator = get_coordinator()
@@ -369,6 +371,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             reward_uid=call.data[ATTR_REWARD_UID],
             person_entity_id=call.data[ATTR_PERSON],
         )
+
+        await coordinator.async_request_refresh()
 
     async def async_approve_reward(call: ServiceCall) -> None:
         """Approve a reward claim."""
@@ -379,6 +383,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             approver_person_entity_id=call.data[ATTR_APPROVER],
         )
 
+        await coordinator.async_request_refresh()
+
     async def async_deny_reward(call: ServiceCall) -> None:
         """Deny a reward claim."""
         coordinator = get_coordinator()
@@ -386,6 +392,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         await coordinator.async_deny_reward(
             claim_uid=call.data[ATTR_CLAIM_UID],
         )
+
+        await coordinator.async_request_refresh()
 
     async def async_adjust_points(call: ServiceCall) -> None:
         """Adjust points for a person."""
@@ -396,6 +404,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             amount=call.data[ATTR_AMOUNT],
             reason=call.data.get(ATTR_DESCRIPTION),
         )
+
+        await coordinator.async_request_refresh()
 
     async def async_get_daily_view(call: ServiceCall) -> dict[str, Any]:
         """Get daily view for a person."""

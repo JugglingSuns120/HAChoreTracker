@@ -8,6 +8,6 @@
   "iot_class": "local_polling",
   "requirements": [],
   "dependencies": ["person", "frontend", "http"],
-  "version": "0.3.0",
+  "version": "0.3.1",
   "quality_scale": "bronze"
 }

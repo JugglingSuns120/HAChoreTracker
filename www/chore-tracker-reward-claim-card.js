@@ -596,7 +596,7 @@ class ChoreTrackerRewardClaimCard extends HTMLElement {
 
   _render() {
     const styles = this._getStyles();
-    const availablePoints = this._personPoints?.available ?? 0;
+    const availablePoints = this._personPoints?.points_available ?? 0;
     const hasPersonSelected = !!this._selectedPerson;
     const hasPointsLoaded = this._personPoints !== null;
 
@@ -755,7 +755,7 @@ class ChoreTrackerRewardClaimCard extends HTMLElement {
   }
 
   _showConfirmDialog(reward) {
-    const availablePoints = this._personPoints?.available ?? 0;
+    const availablePoints = this._personPoints?.points_available ?? 0;
     const personName = this._persons.find(p => p.id === this._selectedPerson)?.name || "Unknown";
     const isOneTime = reward.repeatable === false;
 
