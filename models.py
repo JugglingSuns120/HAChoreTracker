@@ -121,6 +121,7 @@ class Reward:
     point_cost: int
     created_by_person: str
     available: bool = True
+    repeatable: bool = True  # If False, reward becomes unavailable after approval
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -131,6 +132,7 @@ class Reward:
             "point_cost": self.point_cost,
             "created_by_person": self.created_by_person,
             "available": self.available,
+            "repeatable": self.repeatable,
         }
 
     @classmethod
@@ -143,6 +145,7 @@ class Reward:
             point_cost=data["point_cost"],
             created_by_person=data["created_by_person"],
             available=data.get("available", True),
+            repeatable=data.get("repeatable", True),
         )
 
 

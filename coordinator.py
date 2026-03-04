@@ -341,6 +341,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         description: str,
         point_cost: int,
         created_by: str,
+        repeatable: bool = True,
     ) -> str:
         """Create a new reward."""
         reward = Reward(
@@ -349,6 +350,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             description=description,
             point_cost=point_cost,
             created_by_person=created_by,
+            repeatable=repeatable,
         )
 
         await self.store.async_add_reward(reward)
@@ -436,14 +438,20 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         profile.points_spent += reward.point_cost
         profile.points_pending_approval -= reward.point_cost
 
+        # Mark non-repeatable rewards as unavailable after approval
+        if not reward.repeatable:
+            reward.available = False
+            await self.store.async_update_reward(reward)
+
         await self.store.async_update_reward_claim(claim)
         await self.store.async_update_person_profile(profile)
 
         _LOGGER.info(
-            "Approved reward claim %s for %s (reward: %s)",
+            "Approved reward claim %s for %s (reward: %s, repeatable: %s)",
             claim_uid,
             claim.claimant_person,
             reward.name,
+            reward.repeatable,
         )
 
         # Fire confetti event if enabled

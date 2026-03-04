@@ -52,6 +52,7 @@ ATTR_INCLUDE_COMPLETED = "include_completed"
 ATTR_AVAILABLE_ONLY = "available_only"
 ATTR_CREATED_BY = "created_by"
 ATTR_PENDING_ONLY = "pending_only"
+ATTR_REPEATABLE = "repeatable"
 
 # Events
 EVENT_CONFETTI_TRIGGER = "chore_tracker_confetti_trigger"

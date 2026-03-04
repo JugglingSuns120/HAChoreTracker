@@ -35,6 +35,7 @@ from .const import (
     ATTR_RECURRENCE_DAYS_OF_WEEK,
     ATTR_RECURRENCE_END_DATE,
     ATTR_RECURRENCE_FREQUENCY,
+    ATTR_REPEATABLE,
     ATTR_REWARD_UID,
     ATTR_START_DATE,
     ATTR_STATUS,
@@ -116,6 +117,7 @@ CREATE_REWARD_SCHEMA = vol.Schema(
         vol.Required(ATTR_POINT_COST): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Required(ATTR_PERSON): cv.entity_id,  # creator
         vol.Optional(ATTR_DESCRIPTION, default=""): cv.string,
+        vol.Optional(ATTR_REPEATABLE, default=True): cv.boolean,
     }
 )
 
@@ -356,6 +358,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             description=call.data[ATTR_DESCRIPTION],
             point_cost=call.data[ATTR_POINT_COST],
             created_by=call.data[ATTR_PERSON],
+            repeatable=call.data[ATTR_REPEATABLE],
         )
 
     async def async_claim_reward(call: ServiceCall) -> None:
@@ -528,6 +531,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                     "point_cost": r.point_cost,
                     "created_by_person": r.created_by_person,
                     "available": r.available,
+                    "repeatable": r.repeatable,
                 }
                 for r in rewards
             ],
