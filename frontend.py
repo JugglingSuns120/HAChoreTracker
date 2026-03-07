@@ -6,8 +6,9 @@ import json
 import logging
 from pathlib import Path
 
-from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
@@ -24,6 +25,7 @@ CARD_FILES = [
 
 # Storage keys for tracking registered resources
 DATA_FRONTEND_REGISTERED = f"{DOMAIN}_frontend_registered"
+DATA_RESOURCE_IDS = f"{DOMAIN}_resource_ids"
 
 
 def _get_version_from_manifest(www_path: Path) -> str:
@@ -41,7 +43,7 @@ async def async_register_frontend(hass: HomeAssistant) -> bool:
 
     This function handles:
     1. Static path registration for serving JS files
-    2. Adding JS URLs to the frontend with version-based cache busting
+    2. Registering card URLs as Lovelace resources
 
     This should be called from async_setup (not async_setup_entry) to ensure
     frontend resources are registered as early as possible.
@@ -86,15 +88,13 @@ async def async_register_frontend(hass: HomeAssistant) -> bool:
         # Path already registered (can happen on reload or after restart)
         _LOGGER.debug("Static path already registered: %s", URL_BASE)
 
-    # Register each card JS file with the frontend
-    # Use simple version-based cache busting - the version in manifest.json
-    # should be updated when card files change
-    for card_file in existing_files:
-        url = f"{URL_BASE}/{card_file}?v={version}"
-        add_extra_js_url(hass, url, es5=False)
-        _LOGGER.debug("Registered Lovelace card URL: %s", url)
+    # Register as Lovelace resources
+    resource_ids = await _async_register_lovelace_resources(
+        hass, existing_files, version
+    )
 
-    # Mark as registered
+    # Store resource IDs for potential cleanup
+    hass.data[DATA_RESOURCE_IDS] = resource_ids
     hass.data[DATA_FRONTEND_REGISTERED] = True
 
     _LOGGER.info(
@@ -106,13 +106,75 @@ async def async_register_frontend(hass: HomeAssistant) -> bool:
     return True
 
 
+async def _async_register_lovelace_resources(
+    hass: HomeAssistant,
+    card_files: list[str],
+    version: str,
+) -> list[str]:
+    """Register card files as Lovelace resources.
+
+    Returns list of resource IDs that were created.
+    """
+    resource_ids: list[str] = []
+
+    # Get the Lovelace data
+    lovelace_data = hass.data.get(LOVELACE_DATA)
+    if lovelace_data is None:
+        _LOGGER.warning(
+            "Lovelace not initialized yet; resources may need manual registration"
+        )
+        return resource_ids
+
+    resources = lovelace_data.resources
+
+    # Check if we're in storage mode (only ResourceStorageCollection supports creating)
+    if not isinstance(resources, ResourceStorageCollection):
+        _LOGGER.info(
+            "Lovelace is in YAML mode; add resources manually to configuration.yaml"
+        )
+        return resource_ids
+
+    # Ensure resources are loaded
+    if not resources.loaded:
+        await resources.async_load()
+
+    # Get existing resource URLs to avoid duplicates
+    existing_urls: set[str] = set()
+    for item in resources.async_items():
+        # Strip version param from URL for comparison
+        url = item.get("url", "")
+        base_url = url.split("?")[0]
+        existing_urls.add(base_url)
+
+    for card_file in card_files:
+        base_url = f"{URL_BASE}/{card_file}"
+        url = f"{base_url}?v={version}"
+
+        if base_url in existing_urls:
+            _LOGGER.debug("Resource already registered: %s", base_url)
+            continue
+
+        try:
+            item = await resources.async_create_item({
+                "res_type": "module",
+                "url": url,
+            })
+            resource_ids.append(item["id"])
+            _LOGGER.debug("Registered Lovelace resource: %s", url)
+        except (ValueError, KeyError, TypeError) as err:
+            _LOGGER.warning("Failed to register resource %s: %s", url, err)
+
+    return resource_ids
+
+
 @callback
 def async_unregister_frontend(hass: HomeAssistant) -> None:
     """Clean up frontend registration data.
 
-    Note: There's no way to unregister extra JS URLs or static paths
-    in Home Assistant, so this just cleans up our tracking data.
-    A full restart is needed to fully remove the resources.
+    Note: We intentionally don't remove the Lovelace resources on unload
+    because that would break dashboards until HA restarts. Resources
+    persist in Lovelace storage and can be managed via the UI.
     """
     hass.data.pop(DATA_FRONTEND_REGISTERED, None)
+    hass.data.pop(DATA_RESOURCE_IDS, None)
     _LOGGER.debug("Cleaned up frontend registration data")
