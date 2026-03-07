@@ -21,6 +21,7 @@ CARD_FILES = [
     "chore-tracker-task-list-card.js",
     "chore-tracker-assign-card.js",
     "chore-tracker-reward-claim-card.js",
+    "chore-tracker-reward-approval-card.js",
 ]
 
 # Storage keys for tracking registered resources

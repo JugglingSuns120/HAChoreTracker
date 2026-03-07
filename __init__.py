@@ -573,6 +573,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                     "uid": claim.uid,
                     "reward_uid": claim.reward_uid,
                     "reward_name": reward.name if reward else "Unknown",
+                    "point_cost": reward.point_cost if reward else 0,
                     "claimant_person": claim.claimant_person,
                     "claimed_at": claim.claimed_at.isoformat(),
                     "approved": claim.approved,
