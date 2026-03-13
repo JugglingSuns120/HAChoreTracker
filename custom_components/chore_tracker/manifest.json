@@ -1,9 +1,10 @@
 {
   "domain": "chore_tracker",
-  "name": "Chore tracker",
-  "codeowners": ["@yourusername"],
+  "name": "Chore Tracker",
+  "codeowners": ["@JugglingSuns120"],
   "config_flow": true,
-  "documentation": "https://github.com/yourusername/chore_tracker",
+  "documentation": "https://github.com/JugglingSuns120/HAChoreTracker",
+  "issue_tracker": "https://github.com/JugglingSuns120/HAChoreTracker/issues",
   "integration_type": "helper",
   "iot_class": "local_polling",
   "requirements": [],
