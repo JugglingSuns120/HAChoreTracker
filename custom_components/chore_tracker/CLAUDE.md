@@ -122,5 +122,5 @@ todo.py, sensor.py (platforms)
 
 - Depends on `person` domain (required in manifest)
 - Uses person entity IDs as primary keys for tracking
-- Integration type: `helper` (utility integration)
+- Integration type: `service`, so it is listed on the integrations page and not under helpers
 - Quality scale target: Bronze
