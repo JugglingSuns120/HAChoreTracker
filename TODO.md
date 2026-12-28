@@ -16,7 +16,7 @@
   - [ ] Require approval for reward claims
 - [ ] Stop the points sensor from restoring older values over the stored ones after a crash (not reproduced yet)
 - [ ] Update the version in the card URLs after an upgrade, so browsers load the new cards (not reproduced yet)
-- [ ] Only list tracked people on the assign card (not reproduced yet)
+- [x] Only list tracked people on the assign card
 
 ## Improvements
 

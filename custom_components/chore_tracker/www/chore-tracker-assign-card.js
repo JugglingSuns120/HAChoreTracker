@@ -19,6 +19,19 @@ const TASK_TYPES = {
   reward_goal: "Reward Goal",
 };
 
+// Each tracked person has a to-do list that names them in an attribute
+function getTrackedPersons(hass) {
+  return Object.values(hass?.states || {})
+    .filter((state) => state.entity_id.startsWith("todo."))
+    .map((state) => state.attributes.person_entity_id)
+    .filter((personId) => personId && hass.states[personId])
+    .map((personId) => ({
+      id: personId,
+      name: hass.states[personId].attributes.friendly_name ||
+        personId.replace("person.", "").replace(/_/g, " "),
+    }));
+}
+
 class ChoreTrackerAssignCard extends HTMLElement {
   constructor() {
     super();
@@ -33,10 +46,10 @@ class ChoreTrackerAssignCard extends HTMLElement {
     const oldHass = this._hass;
     this._hass = hass;
 
-    // Refresh person list on first hass set or if states changed
-    if (!oldHass) {
+    // Rendering again clears the form, so only do that until there are people
+    if (!oldHass || !this._persons.length) {
       this._refreshPersons();
-      this._render();
+      if (!oldHass || this._persons.length) this._render();
     }
   }
 
@@ -79,38 +92,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
   _refreshPersons() {
     if (!this._hass) return;
 
-    // Find tracked persons via todo entities
-    const trackedPersons = [];
-    for (const entityId of Object.keys(this._hass.states)) {
-      if (entityId.startsWith("todo.") && entityId.includes("tasks_and_chores")) {
-        const state = this._hass.states[entityId];
-        const personId = state?.attributes?.person_entity_id;
-        if (personId && this._hass.states[personId]) {
-          const personState = this._hass.states[personId];
-          trackedPersons.push({
-            id: personId,
-            name: personState?.attributes?.friendly_name ||
-              personId.replace("person.", "").replace(/_/g, " "),
-          });
-        }
-      }
-    }
-
-    // Fall back to all person entities if none tracked
-    if (trackedPersons.length === 0) {
-      for (const entityId of Object.keys(this._hass.states)) {
-        if (entityId.startsWith("person.")) {
-          const state = this._hass.states[entityId];
-          trackedPersons.push({
-            id: entityId,
-            name: state?.attributes?.friendly_name ||
-              entityId.replace("person.", "").replace(/_/g, " "),
-          });
-        }
-      }
-    }
-
-    this._persons = trackedPersons;
+    this._persons = getTrackedPersons(this._hass);
   }
 
   _getStyles() {
@@ -363,7 +345,9 @@ class ChoreTrackerAssignCard extends HTMLElement {
             <div class="form-row" id="person-row">
               <label for="person">Assign To *</label>
               <select id="person">
-                <option value="">Select a person...</option>
+                <option value="">
+                  ${this._persons.length ? "Select a person..." : "No tracked people, add them in the Chore Tracker settings"}
+                </option>
                 ${personOptions}
               </select>
             </div>
@@ -726,20 +710,8 @@ class ChoreTrackerAssignCardEditor extends HTMLElement {
     this._render();
   }
 
-  _getPersonEntities() {
-    if (!this._hass) return [];
-
-    return Object.keys(this._hass.states)
-      .filter(entityId => entityId.startsWith("person."))
-      .map(entityId => ({
-        id: entityId,
-        name: this._hass.states[entityId]?.attributes?.friendly_name ||
-          entityId.replace("person.", "").replace(/_/g, " "),
-      }));
-  }
-
   _render() {
-    const persons = this._getPersonEntities();
+    const persons = getTrackedPersons(this._hass);
 
     const personOptions = persons
       .map(p => `

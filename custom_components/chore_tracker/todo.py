@@ -72,6 +72,8 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
             person_name = person_entity_id
 
         self._attr_name = f"{person_name} tasks and chores"
+        # The cards use this to find the tracked people and their lists
+        self._attr_extra_state_attributes = {"person_entity_id": person_entity_id}
 
     @property
     def todo_items(self) -> list[TodoItem]:
