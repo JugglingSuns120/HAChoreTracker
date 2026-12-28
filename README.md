@@ -61,13 +61,13 @@ For each tracked person:
 ### Rewards
 - `chore_tracker.create_reward` - Create a reward
 - `chore_tracker.claim_reward` - Claim a reward
-- `chore_tracker.approve_reward` - Approve a reward claim
-- `chore_tracker.deny_reward` - Deny a reward claim
+- `chore_tracker.approve_reward` - Approve a reward claim (admin only)
+- `chore_tracker.deny_reward` - Deny a reward claim (admin only)
 - `chore_tracker.get_rewards` - Get available rewards
 - `chore_tracker.get_reward_claims` - Get reward claims
 
 ### Points
-- `chore_tracker.adjust_points` - Manually adjust points for a person
+- `chore_tracker.adjust_points` - Manually adjust points for a person (admin only)
 
 ## Lovelace Cards
 

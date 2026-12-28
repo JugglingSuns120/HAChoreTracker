@@ -14,6 +14,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -632,14 +633,18 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, SERVICE_CLAIM_REWARD, async_claim_reward, schema=CLAIM_REWARD_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_APPROVE_REWARD, async_approve_reward, schema=APPROVE_REWARD_SCHEMA
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_APPROVE_REWARD,
+        async_approve_reward,
+        schema=APPROVE_REWARD_SCHEMA,
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_DENY_REWARD, async_deny_reward, schema=DENY_REWARD_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_DENY_REWARD, async_deny_reward, schema=DENY_REWARD_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_ADJUST_POINTS, async_adjust_points, schema=ADJUST_POINTS_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_ADJUST_POINTS, async_adjust_points, schema=ADJUST_POINTS_SCHEMA
     )
     hass.services.async_register(
         DOMAIN,
