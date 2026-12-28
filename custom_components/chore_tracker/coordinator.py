@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -271,6 +272,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             assigned_to_person=person_entity_id,
             assigned_by_person=assigned_by,
             up_for_grabs=up_for_grabs,
+            due=item.due,
+            description=item.description,
         )
 
         await self.store.async_add_task_metadata(metadata)
@@ -290,10 +293,17 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not task_meta:
             return
 
-        # Update name if changed
-        if item.summary and item.summary != task_meta.name:
-            task_meta.name = item.summary
-            await self.store.async_update_task_metadata(task_meta)
+        description = item.description
+        if description == task_meta.generated_description:
+            description = None
+        updated_meta = replace(
+            task_meta,
+            name=item.summary or task_meta.name,
+            due=item.due,
+            description=description,
+        )
+        if updated_meta != task_meta:
+            await self.store.async_update_task_metadata(updated_meta)
 
         # Update todo item in cache
         person_id = task_meta.assigned_to_person

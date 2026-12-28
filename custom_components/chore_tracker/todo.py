@@ -151,23 +151,13 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
                     else TodoItemStatus.NEEDS_ACTION
                 )
 
-                # Build description with metadata
-                description_parts = [f"Type: {task_meta.task_type}", f"Points: {task_meta.points}"]
-
-                if task_meta.recurrence:
-                    description_parts.append(f"Recurrence: {task_meta.recurrence.frequency}")
-
-                if task_meta.assigned_by_person:
-                    description_parts.append(f"Assigned by: {task_meta.assigned_by_person}")
-
-                if task_meta.up_for_grabs:
-                    description_parts.append("Up for grabs!")
-
                 item = TodoItem(
                     uid=task_meta.uid,
                     summary=task_meta.name,  # Use stored name from metadata
                     status=status,
-                    description=" | ".join(description_parts),
+                    due=task_meta.due,
+                    description=task_meta.description
+                    or task_meta.generated_description,
                 )
                 todo_items.append(item)
             else:

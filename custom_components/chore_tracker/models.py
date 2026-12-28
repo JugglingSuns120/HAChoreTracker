@@ -46,6 +46,20 @@ class TaskMetadata:
     up_for_grabs: bool = False
     created_at: datetime = field(default_factory=datetime.now)
     completed_at: datetime | None = None
+    due: date | None = None
+    description: str | None = None
+
+    @property
+    def generated_description(self) -> str:
+        """Description shown for tasks without one of their own."""
+        parts = [f"Type: {self.task_type}", f"Points: {self.points}"]
+        if self.recurrence:
+            parts.append(f"Recurrence: {self.recurrence.frequency}")
+        if self.assigned_by_person:
+            parts.append(f"Assigned by: {self.assigned_by_person}")
+        if self.up_for_grabs:
+            parts.append("Up for grabs!")
+        return " | ".join(parts)
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -60,6 +74,8 @@ class TaskMetadata:
             "up_for_grabs": self.up_for_grabs,
             "created_at": self.created_at.isoformat(),
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+            "due": self.due.isoformat() if self.due else None,
+            "description": self.description,
         }
 
     @classmethod
@@ -76,6 +92,8 @@ class TaskMetadata:
             up_for_grabs=data.get("up_for_grabs", False),
             created_at=datetime.fromisoformat(data["created_at"]),
             completed_at=datetime.fromisoformat(data["completed_at"]) if data.get("completed_at") else None,
+            due=date.fromisoformat(data["due"]) if data.get("due") else None,
+            description=data.get("description"),
         )
 
 
