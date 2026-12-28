@@ -155,83 +155,117 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.store.async_add_task_metadata(instance_meta)
 
     # Point management
-    async def async_award_points(self, task_uid: str, person_entity_id: str) -> None:
-        """Award points for completing a task."""
+    async def async_set_task_completed(self, task_uid: str, completed: bool) -> None:
+        """Record a task being checked or unchecked and settle its points."""
         task_meta = self.store.get_task_metadata(task_uid)
         if not task_meta:
             _LOGGER.warning("Task metadata not found for %s", task_uid)
             return
 
-        # Check daily completion requirement
-        if task_meta.task_type == TaskType.DAILY_TASK:
-            if not await self._all_daily_tasks_complete(person_entity_id):
-                _LOGGER.info(
-                    "Not all daily tasks complete for %s, points not awarded yet",
-                    person_entity_id,
-                )
-                return
+        task_meta.completed_at = dt_util.now() if completed else None
+        await self.store.async_update_task_metadata(task_meta)
 
-        # Award points
+        person_entity_id = task_meta.assigned_to_person
+        if task_meta.task_type != TaskType.DAILY_TASK:
+            await self._async_settle_points(person_entity_id, [task_meta], completed)
+            return
+
+        day = self._get_task_day(task_meta)
+        if not completed:
+            # A day that is no longer complete loses the points of all its tasks
+            tasks = self._get_daily_tasks(person_entity_id, day) if day else [task_meta]
+            await self._async_settle_points(person_entity_id, tasks, False)
+            return
+
+        tasks = self._get_daily_tasks(person_entity_id, day or dt_util.now().date())
+        if not all(task.completed_at for task in tasks):
+            _LOGGER.debug(
+                "Not all daily tasks complete for %s, points not awarded yet",
+                person_entity_id,
+            )
+            return
+
+        change = await self._async_settle_points(person_entity_id, tasks, True)
+        if (
+            change > 0
+            and self.config_entry.options.get(
+                CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI
+            )
+            and self.config_entry.options.get(
+                CONF_CONFETTI_DAILY_COMPLETION, DEFAULT_CONFETTI_DAILY_COMPLETION
+            )
+        ):
+            self.hass.bus.async_fire(
+                EVENT_CONFETTI_TRIGGER,
+                {
+                    "person": person_entity_id,
+                    "type": "daily_complete",
+                    "progress": 100,
+                },
+            )
+
+    async def _async_settle_points(
+        self, person_entity_id: str, tasks: list[TaskMetadata], earned: bool
+    ) -> int:
+        """Pay out or take back the points of tasks, return the change in points."""
         profile = self.store.get_person_profile(person_entity_id)
         if not profile:
             _LOGGER.warning("Person profile not found for %s", person_entity_id)
-            return
+            return 0
 
-        profile.total_points += task_meta.points
-        task_meta.completed_at = dt_util.now()
+        previous_points = profile.total_points
+        for task_meta in tasks:
+            # What can not be taken back stays recorded, so it is not paid out twice
+            change = (
+                task_meta.points - task_meta.points_awarded
+                if earned
+                else -min(task_meta.points_awarded, profile.total_points)
+            )
+            if not change:
+                continue
+            profile.total_points += change
+            task_meta.points_awarded += change
+            await self.store.async_update_task_metadata(task_meta)
 
-        await self.store.async_update_person_profile(profile)
-        await self.store.async_update_task_metadata(task_meta)
+        total_change = profile.total_points - previous_points
+        if total_change:
+            await self.store.async_update_person_profile(profile)
+            _LOGGER.info("Changed points of %s by %d", person_entity_id, total_change)
+        return total_change
 
-        _LOGGER.info(
-            "Awarded %d points to %s for completing %s",
-            task_meta.points,
-            person_entity_id,
-            task_uid,
-        )
+    def _get_task_day(self, task_meta: TaskMetadata) -> date | None:
+        """Get the day a task is for, from its due date or recurring instance UID."""
+        if task_meta.due:
+            return task_meta.due
+        try:
+            return date.fromisoformat(task_meta.uid.rpartition("_")[2])
+        except ValueError:
+            return None
 
-        # Check if all daily tasks are now complete for confetti
-        if task_meta.task_type == TaskType.DAILY_TASK:
-            if await self._all_daily_tasks_complete(person_entity_id):
-                # Check if confetti is enabled
-                if (
-                    self.config_entry.options.get(CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI)
-                    and self.config_entry.options.get(
-                        CONF_CONFETTI_DAILY_COMPLETION, DEFAULT_CONFETTI_DAILY_COMPLETION
-                    )
-                ):
-                    self.hass.bus.async_fire(
-                        EVENT_CONFETTI_TRIGGER,
-                        {
-                            "person": person_entity_id,
-                            "type": "daily_complete",
-                            "progress": 100,
-                        },
-                    )
+    def _get_daily_tasks(self, person_entity_id: str, day: date) -> list[TaskMetadata]:
+        """Get daily tasks for a day, and undated ones that were completed on it."""
+        return [
+            task_meta
+            for task_meta in self.store.get_person_task_metadata(person_entity_id)
+            if task_meta.task_type == TaskType.DAILY_TASK
+            and (
+                self._get_task_day(task_meta)
+                or (
+                    task_meta.completed_at
+                    and dt_util.as_local(task_meta.completed_at).date()
+                )
+            )
+            == day
+        ]
 
-    async def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
+    def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
         """Check if all daily tasks for today are complete."""
-        if person_entity_id not in self._todo_items:
-            return True
-
-        today = dt_util.now().date()
-        daily_tasks = []
-
-        for item in self._todo_items[person_entity_id]:
-            if not item.uid:
-                continue
-            task_meta = self.store.get_task_metadata(item.uid)
-            if not task_meta or task_meta.task_type != TaskType.DAILY_TASK:
-                continue
-
-            # Check if this task is for today
-            if self.is_task_for_today(item, today):
-                daily_tasks.append(item)
-
-        if not daily_tasks:
-            return True
-
-        return all(item.status == TodoItemStatus.COMPLETED for item in daily_tasks)
+        return all(
+            task_meta.completed_at
+            for task_meta in self._get_daily_tasks(
+                person_entity_id, dt_util.now().date()
+            )
+        )
 
     def is_task_for_today(self, item: TodoItem, today: date) -> bool:
         """Check if a task is for today."""
@@ -737,7 +771,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "total_points_available": total_points_available,
             },
             "pending_claims_count": pending_claims_count,
-            "all_daily_tasks_complete": await self._all_daily_tasks_complete(
+            "all_daily_tasks_complete": self._all_daily_tasks_complete(
                 person_entity_id
             ),
         }

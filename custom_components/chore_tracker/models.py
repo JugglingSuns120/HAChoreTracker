@@ -48,6 +48,7 @@ class TaskMetadata:
     completed_at: datetime | None = None
     due: date | None = None
     description: str | None = None
+    points_awarded: int = 0  # Paid out for this task so far
 
     @property
     def generated_description(self) -> str:
@@ -76,6 +77,7 @@ class TaskMetadata:
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
             "due": self.due.isoformat() if self.due else None,
             "description": self.description,
+            "points_awarded": self.points_awarded,
         }
 
     @classmethod
@@ -94,6 +96,10 @@ class TaskMetadata:
             completed_at=datetime.fromisoformat(data["completed_at"]) if data.get("completed_at") else None,
             due=date.fromisoformat(data["due"]) if data.get("due") else None,
             description=data.get("description"),
+            # Older data only has completed_at set on tasks that were paid out
+            points_awarded=data.get(
+                "points_awarded", data["points"] if data.get("completed_at") else 0
+            ),
         )
 
 

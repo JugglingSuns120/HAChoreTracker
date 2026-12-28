@@ -80,7 +80,7 @@ Config Flow → Coordinator → Store → Home Assistant Storage
 
 ### Key Business Rules
 
-1. **Daily task points**: Only awarded when ALL daily tasks for a person are completed
+1. **Daily task points**: Awarded for all of a day's daily tasks once every one is completed. Unchecking a task takes its points back (for daily tasks, those of the whole day)
 2. **Reward claims**: Require parent approval before points are deducted
 3. **Recurring tasks**: Coordinator creates new instances based on recurrence pattern
 4. **Up for grabs**: Tasks can be claimable by anyone (not yet fully implemented)

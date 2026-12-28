@@ -101,9 +101,10 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
         # Update the task
         await self.coordinator.async_update_task(item)
 
-        # Award points if task was completed
-        if old_status != TodoItemStatus.COMPLETED and item.status == TodoItemStatus.COMPLETED:
-            await self.coordinator.async_award_points(item.uid, self._person_entity_id)
+        if item.status != old_status:
+            await self.coordinator.async_set_task_completed(
+                item.uid, item.status == TodoItemStatus.COMPLETED
+            )
 
         await self.coordinator.async_request_refresh()
 
