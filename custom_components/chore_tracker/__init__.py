@@ -83,6 +83,9 @@ ASSIGN_CHORE_SCHEMA = vol.Schema(
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_TASK_TYPE, default=TaskType.CHORE.value): vol.In(
+            [e.value for e in TaskType]
+        ),
         vol.Optional(ATTR_ASSIGNED_BY): cv.entity_id,
         vol.Optional(ATTR_DUE_DATE): cv.date,
         vol.Optional(ATTR_UP_FOR_GRABS, default=False): cv.boolean,
@@ -313,7 +316,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         await coordinator.async_create_task(
             person_entity_id=call.data[ATTR_PERSON],
             item=item,
-            task_type=TaskType.CHORE,
+            task_type=TaskType(call.data[ATTR_TASK_TYPE]),
             points=call.data[ATTR_POINTS],
             recurrence=recurrence,
             assigned_by=call.data.get(ATTR_ASSIGNED_BY),

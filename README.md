@@ -46,7 +46,7 @@ For each tracked person:
 ## Services
 
 ### Task Management
-- `chore_tracker.assign_chore` - Assign a chore to a person
+- `chore_tracker.assign_chore` - Assign a chore, daily task or reward goal to a person
 - `chore_tracker.create_task` - Create a task (chore, goal, or bonus)
 - `chore_tracker.claim_task` - Claim an up-for-grabs task
 - `chore_tracker.get_task` - Get task details

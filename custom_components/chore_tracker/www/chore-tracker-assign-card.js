@@ -8,10 +8,16 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "chore-tracker-assign-card",
   name: "Chore Tracker Assign",
-  description: "Form to assign chores to family members",
+  description: "Form to assign chores and tasks to family members",
   preview: true,
   documentationURL: "https://github.com/yourusername/chore_tracker",
 });
+
+const TASK_TYPES = {
+  chore: "Chore",
+  daily_task: "Daily Task",
+  reward_goal: "Reward Goal",
+};
 
 class ChoreTrackerAssignCard extends HTMLElement {
   constructor() {
@@ -323,8 +329,16 @@ class ChoreTrackerAssignCard extends HTMLElement {
         <div class="form-container">
           <!-- Required fields -->
           <div class="form-section">
+            <div class="form-row">
+              <label for="task_type">Type *</label>
+              <select id="task_type">
+                ${Object.entries(TASK_TYPES)
+                  .map(([value, label]) => `<option value="${value}">${label}</option>`)
+                  .join("")}
+              </select>
+            </div>
             <div class="form-row" id="name-row">
-              <label for="name">Chore Name *</label>
+              <label for="name">Name *</label>
               <input type="text" id="name" placeholder="e.g., Clean your room" />
             </div>
             <div class="form-row" id="points-row">
@@ -407,6 +421,10 @@ class ChoreTrackerAssignCard extends HTMLElement {
       submitBtn.addEventListener("click", () => this._handleSubmit());
     }
 
+    this.shadowRoot.getElementById("task_type").addEventListener("change", () => {
+      this._handleTypeChange();
+    });
+
     // Recurrence frequency change
     const frequencySelect = this.shadowRoot.getElementById("recurrence_frequency");
     if (frequencySelect) {
@@ -437,6 +455,30 @@ class ChoreTrackerAssignCard extends HTMLElement {
     });
   }
 
+  _getTypeLabel() {
+    return TASK_TYPES[this.shadowRoot.getElementById("task_type").value];
+  }
+
+  _handleTypeChange() {
+    this._updateSubmitLabel();
+
+    // Daily tasks usually repeat every day, so suggest that
+    const frequencySelect = this.shadowRoot.getElementById("recurrence_frequency");
+    if (!frequencySelect) return;
+    const isDaily = this.shadowRoot.getElementById("task_type").value === "daily_task";
+    if (isDaily && !frequencySelect.value) {
+      frequencySelect.value = "daily";
+    } else if (!isDaily && frequencySelect.value === "daily") {
+      frequencySelect.value = "";
+    }
+    this._toggleRecurrenceOptions(frequencySelect.value);
+  }
+
+  _updateSubmitLabel() {
+    this.shadowRoot.getElementById("submit-btn").innerHTML =
+      `<ha-icon icon="mdi:check"></ha-icon><span>Assign ${this._getTypeLabel()}</span>`;
+  }
+
   _toggleRecurrenceOptions(frequency) {
     const daysContainer = this.shadowRoot.getElementById("days-picker-container");
     const endDateContainer = this.shadowRoot.getElementById("end-date-container");
@@ -464,7 +506,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
     // Required: name
     const name = this.shadowRoot.getElementById("name").value.trim();
     if (!name) {
-      errors.push({ field: "name-row", message: "Chore name is required" });
+      errors.push({ field: "name-row", message: "Name is required" });
     }
 
     // Required: points
@@ -516,7 +558,9 @@ class ChoreTrackerAssignCard extends HTMLElement {
     }
 
     // Build service data
+    const typeLabel = this._getTypeLabel();
     const serviceData = {
+      task_type: this.shadowRoot.getElementById("task_type").value,
       name: this.shadowRoot.getElementById("name").value.trim(),
       points: parseInt(this.shadowRoot.getElementById("points").value, 10),
       person: this.shadowRoot.getElementById("person").value,
@@ -568,19 +612,21 @@ class ChoreTrackerAssignCard extends HTMLElement {
         serviceData
       );
 
-      this._showToast("Chore assigned successfully!");
+      this._showToast(`${typeLabel} assigned successfully!`);
       this._resetForm();
     } catch (err) {
-      console.error("Failed to assign chore:", err);
-      this._showToast("Failed to assign chore: " + (err.message || "Unknown error"));
+      console.error("Failed to assign task:", err);
+      this._showToast(`Failed to assign ${typeLabel.toLowerCase()}: ` + (err.message || "Unknown error"));
     } finally {
       this._submitting = false;
       submitBtn.disabled = false;
-      submitBtn.innerHTML = '<ha-icon icon="mdi:check"></ha-icon><span>Assign Chore</span>';
+      this._updateSubmitLabel();
     }
   }
 
   _resetForm() {
+    this.shadowRoot.getElementById("task_type").value = "chore";
+
     // Reset text inputs
     this.shadowRoot.getElementById("name").value = "";
     this.shadowRoot.getElementById("points").value = this._config.default_points || 10;

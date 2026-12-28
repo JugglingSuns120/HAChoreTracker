@@ -27,6 +27,17 @@ assign_chore:
       selector:
         entity:
           domain: person
+    task_type:
+      name: Task type
+      description: Type of task to assign
+      required: false
+      default: "chore"
+      selector:
+        select:
+          options:
+            - "daily_task"
+            - "chore"
+            - "reward_goal"
     assigned_by:
       name: Assigned by
       description: Person assigning this chore
