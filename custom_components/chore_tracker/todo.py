@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -79,6 +80,13 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
 
     async def async_create_todo_item(self, item: TodoItem) -> None:
         """Create a todo item."""
+        # Completing a task pays points, so only admins can create them.
+        # Automations have no user and are allowed, as for admin actions.
+        if self._context and self._context.user_id:
+            user = await self.hass.auth.async_get_user(self._context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=self._context, entity_id=self.entity_id)
+
         # Create task with default values
         # Note: Extended metadata (points, recurrence) should be added via services
         await self.coordinator.async_create_task(

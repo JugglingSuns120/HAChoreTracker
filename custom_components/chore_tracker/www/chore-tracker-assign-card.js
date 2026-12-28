@@ -289,6 +289,21 @@ class ChoreTrackerAssignCard extends HTMLElement {
 
   _render() {
     const styles = this._getStyles();
+
+    if (this._hass?.user && !this._hass.user.is_admin) {
+      this.shadowRoot.innerHTML = `
+        <style>${styles}</style>
+        <ha-card>
+          <div class="card-header">
+            <ha-icon icon="mdi:clipboard-plus-outline"></ha-icon>
+            <span class="card-title">${this._escapeHtml(this._config.title)}</span>
+          </div>
+          <div class="form-container">Only administrators can assign tasks.</div>
+        </ha-card>
+      `;
+      return;
+    }
+
     const defaultPerson = this._config.default_person || "";
     const defaultPoints = this._config.default_points || 10;
 

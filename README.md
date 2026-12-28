@@ -40,14 +40,14 @@ A Home Assistant custom integration for family task and chore management with a 
 ## Entities Created
 
 For each tracked person:
-- **Todo List** (`todo.chore_tracker_<person>`) - Shows assigned tasks
+- **Todo List** (`todo.chore_tracker_<person>`) - Shows assigned tasks. Only admins can add tasks to it
 - **Points Sensor** (`sensor.chore_tracker_<person>_points`) - Tracks earned points
 
 ## Services
 
 ### Task Management
-- `chore_tracker.assign_chore` - Assign a chore, daily task or reward goal to a person
-- `chore_tracker.create_task` - Create a task (chore, goal, or bonus)
+- `chore_tracker.assign_chore` - Assign a chore, daily task or reward goal to a person (admin only)
+- `chore_tracker.create_task` - Create a task (chore, goal, or bonus) (admin only)
 - `chore_tracker.claim_task` - Claim an up-for-grabs task
 - `chore_tracker.get_task` - Get task details
 - `chore_tracker.get_all_tasks` - Get all tasks with filters

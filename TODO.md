@@ -9,7 +9,7 @@
 
 ## Bugs
 
-- [ ] Limit task creation to admins, so nobody can award themselves points
+- [x] Limit task creation to admins, so nobody can award themselves points
 - [ ] Make these settings work, or remove them:
   - [ ] Default points for daily tasks, chores and reward goals
   - [ ] Require approval for reward claims
