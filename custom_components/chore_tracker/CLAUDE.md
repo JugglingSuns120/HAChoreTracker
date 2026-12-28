@@ -82,7 +82,7 @@ Config Flow → Coordinator → Store → Home Assistant Storage
 
 1. **Daily task points**: Awarded for all of a day's daily tasks once every one is completed. Unchecking a task takes its points back (for daily tasks, those of the whole day)
 2. **Reward claims**: Require parent approval before points are deducted
-3. **Recurring tasks**: Coordinator creates new instances based on recurrence pattern
+3. **Recurring tasks**: Coordinator creates an instance per day from a template. Only instances are listed, and a missed one is replaced by the next. Deleting today's open instance also deletes the template
 4. **Up for grabs**: Tasks can be claimable by anyone (not yet fully implemented)
 
 ### Services

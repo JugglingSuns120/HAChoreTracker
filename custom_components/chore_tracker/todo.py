@@ -120,49 +120,9 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
         await super().async_added_to_hass()
 
         # Initial load of todo items
-        self._async_update_todo_items()
+        self.coordinator.refresh_person_tasks(self._person_entity_id)
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._async_update_todo_items()
+        self.coordinator.refresh_person_tasks(self._person_entity_id)
         super()._handle_coordinator_update()
-
-    def _async_update_todo_items(self) -> None:
-        """Update todo items from task metadata."""
-        # Get all task metadata for this person
-        task_metas = self.coordinator.store.get_person_task_metadata(self._person_entity_id)
-
-        # Build todo items
-        todo_items = []
-        for task_meta in task_metas:
-            # Check if we already have this task in coordinator's cache
-            existing_tasks = self.coordinator.get_person_tasks(self._person_entity_id)
-            existing_item = None
-            for item in existing_tasks:
-                if item.uid == task_meta.uid:
-                    existing_item = item
-                    break
-
-            if not existing_item:
-                # Create new TodoItem from metadata
-                # Determine status based on completion
-                status = (
-                    TodoItemStatus.COMPLETED
-                    if task_meta.completed_at
-                    else TodoItemStatus.NEEDS_ACTION
-                )
-
-                item = TodoItem(
-                    uid=task_meta.uid,
-                    summary=task_meta.name,  # Use stored name from metadata
-                    status=status,
-                    due=task_meta.due,
-                    description=task_meta.description
-                    or task_meta.generated_description,
-                )
-                todo_items.append(item)
-            else:
-                todo_items.append(existing_item)
-
-        # Update coordinator's cache
-        self.coordinator.set_person_tasks(self._person_entity_id, todo_items)

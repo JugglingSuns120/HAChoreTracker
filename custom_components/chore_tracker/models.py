@@ -49,6 +49,16 @@ class TaskMetadata:
     due: date | None = None
     description: str | None = None
     points_awarded: int = 0  # Paid out for this task so far
+    last_instance: date | None = None  # Last day a repeating task was created for
+
+    @property
+    def repeats(self) -> bool:
+        """Return if this is the template that daily instances are created from."""
+        if not self.recurrence:
+            return False
+        if self.recurrence.frequency == RecurrenceFrequency.SPECIFIC_DAYS:
+            return bool(self.recurrence.days_of_week)
+        return self.recurrence.frequency != RecurrenceFrequency.ONE_TIME
 
     @property
     def generated_description(self) -> str:
@@ -78,6 +88,9 @@ class TaskMetadata:
             "due": self.due.isoformat() if self.due else None,
             "description": self.description,
             "points_awarded": self.points_awarded,
+            "last_instance": (
+                self.last_instance.isoformat() if self.last_instance else None
+            ),
         }
 
     @classmethod
@@ -99,6 +112,11 @@ class TaskMetadata:
             # Older data only has completed_at set on tasks that were paid out
             points_awarded=data.get(
                 "points_awarded", data["points"] if data.get("completed_at") else 0
+            ),
+            last_instance=(
+                date.fromisoformat(data["last_instance"])
+                if data.get("last_instance")
+                else None
             ),
         )
 
