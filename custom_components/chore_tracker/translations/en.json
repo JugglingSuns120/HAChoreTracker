@@ -24,10 +24,14 @@
     },
     "abort": {
       "single_instance_allowed": "Only a single instance is allowed",
-      "no_persons_found": "No person entities found in Home Assistant"
+      "no_persons_found": "No person entities found in Home Assistant",
+      "reconfigure_successful": "Chore tracker settings updated"
     }
   },
   "options": {
+    "abort": {
+      "no_persons_found": "No person entities found in Home Assistant"
+    },
     "step": {
       "init": {
         "title": "Configure chore tracker",
