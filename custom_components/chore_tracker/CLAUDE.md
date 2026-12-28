@@ -106,7 +106,6 @@ Single instance only. Configuration stored in `entry.options`:
 - `persons`: List of person entity IDs to track
 - Default point values for tasks/chores/rewards
 - Confetti animation toggles
-- Auto-delete interval for completed tasks
 
 ## File Dependencies
 

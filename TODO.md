@@ -11,10 +11,9 @@
 
 - [x] Limit task creation to admins, so nobody can award themselves points
 - [x] Limit editing and deleting tasks, and creating rewards, to admins
-- [ ] Make these settings work, or remove them:
+- [ ] Make these settings work:
   - [ ] Default points for daily tasks, chores and reward goals
   - [ ] Require approval for reward claims
-  - [ ] Auto-delete completed tasks
 - [ ] Stop the points sensor from restoring older values over the stored ones after a crash (not reproduced yet)
 - [ ] Update the version in the card URLs after an upgrade, so browsers load the new cards (not reproduced yet)
 - [ ] Only list tracked people on the assign card (not reproduced yet)

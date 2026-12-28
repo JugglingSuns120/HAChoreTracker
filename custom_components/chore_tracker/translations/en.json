@@ -17,8 +17,7 @@
           "enable_confetti": "Enable confetti animations",
           "confetti_daily_completion": "Show confetti when all daily tasks complete",
           "confetti_reward_approval": "Show confetti when reward approved",
-          "require_reward_approval": "Require approval for reward claims",
-          "auto_delete_completed_days": "Auto-delete completed tasks after (days, 0=never)"
+          "require_reward_approval": "Require approval for reward claims"
         }
       }
     },
@@ -45,8 +44,7 @@
           "enable_confetti": "Enable confetti animations",
           "confetti_daily_completion": "Show confetti when all daily tasks complete",
           "confetti_reward_approval": "Show confetti when reward approved",
-          "require_reward_approval": "Require approval for reward claims",
-          "auto_delete_completed_days": "Auto-delete completed tasks after (days, 0=never)"
+          "require_reward_approval": "Require approval for reward claims"
         }
       }
     }
