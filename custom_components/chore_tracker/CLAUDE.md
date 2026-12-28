@@ -33,6 +33,12 @@ mypy homeassistant/components/chore_tracker
 ruff format homeassistant/components/chore_tracker
 ```
 
+Tests are in `tests/`. Run them from the root of this repository, in a virtual environment of its own:
+```bash
+uv venv && uv pip install -r requirements_test.txt
+.venv/bin/pytest -n auto
+```
+
 ## Architecture
 
 ### Data Flow

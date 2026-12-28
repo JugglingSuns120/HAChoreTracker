@@ -4,3 +4,11 @@ disable = [
   "unexpected-keyword-arg", # False positive on EntityDescription subclasses
   "unused-argument",        # Home Assistant fixes the platform setup signature
 ]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]

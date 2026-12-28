@@ -22,7 +22,8 @@
 
 - [ ] Let edits to a repeating task apply to the days after it too
 - [ ] Decide on reward goals: build them out or remove them, they work like chores now
-- [ ] Add the regression tests to the repository
+- [x] Add the regression tests to the repository
+- [ ] Add tests for the cards, which need Node
 - [ ] Update the README, which still describes installing through HACS
 - [ ] Replace the placeholder documentation links in the cards
 - [ ] Clean up the remaining Ruff warnings

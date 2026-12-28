@@ -1,0 +1,2 @@
+# The bluetooth extra pins a habluetooth version that the fixtures work with
+pytest-homeassistant[bluetooth]==2026.12.3
