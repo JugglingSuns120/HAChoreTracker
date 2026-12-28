@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from homeassistant.util import dt as dt_util
+
 from .const import RecurrenceFrequency, TaskType
 
 
@@ -44,7 +46,7 @@ class TaskMetadata:
     assigned_to_person: str
     assigned_by_person: str | None = None
     up_for_grabs: bool = False
-    created_at: datetime = field(default_factory=datetime.now)
+    created_at: datetime = field(default_factory=dt_util.now)
     completed_at: datetime | None = None
     due: date | None = None
     description: str | None = None

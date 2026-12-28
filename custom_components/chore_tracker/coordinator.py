@@ -98,7 +98,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return True
 
         if freq == RecurrenceFrequency.WEEKLY:
-            return today.weekday() == 0  # Monday
+            start = task_meta.due or task_meta.created_at.date()
+            return today.weekday() == start.weekday()
 
         if freq == RecurrenceFrequency.SPECIFIC_DAYS:
             if task_meta.recurrence.days_of_week:
