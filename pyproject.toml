@@ -1,0 +1,6 @@
+# Both checks are also disabled in Home Assistant core's Pylint config.
+[tool.pylint."MESSAGES CONTROL"]
+disable = [
+  "unexpected-keyword-arg", # False positive on EntityDescription subclasses
+  "unused-argument",        # Home Assistant fixes the platform setup signature
+]

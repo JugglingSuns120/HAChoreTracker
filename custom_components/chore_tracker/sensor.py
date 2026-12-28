@@ -1,11 +1,9 @@
 """Sensor platform for Chore Tracker integration."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -18,12 +16,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import ChoreTrackerConfigEntry
 from .const import CONF_PERSONS
 from .coordinator import ChoreTrackerCoordinator
 from .models import PersonProfile
-
-if TYPE_CHECKING:
-    from . import ChoreTrackerConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
