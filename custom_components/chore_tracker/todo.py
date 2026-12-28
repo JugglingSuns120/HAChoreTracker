@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
@@ -81,7 +83,7 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
         # Note: Extended metadata (points, recurrence) should be added via services
         await self.coordinator.async_create_task(
             person_entity_id=self._person_entity_id,
-            item=item,
+            item=replace(item, uid=str(uuid.uuid4())),
             task_type=TaskType.CHORE,  # Default to chore
             points=1,  # Default points
         )
