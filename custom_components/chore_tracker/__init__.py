@@ -74,6 +74,8 @@ PLATFORMS = [Platform.TODO, Platform.SENSOR]
 
 type ChoreTrackerConfigEntry = ConfigEntry[ChoreTrackerCoordinator]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 # Service schemas
 ASSIGN_CHORE_SCHEMA = vol.Schema(
     {
