@@ -90,8 +90,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if task_meta.recurrence.end_date and today > task_meta.recurrence.end_date:
             return False
 
-        # Check if already has incomplete instance for today
-        if self._has_incomplete_instance_today(task_meta.uid, today):
+        if self.store.get_task_metadata(self._get_instance_uid(task_meta, today)):
             return False
 
         freq = task_meta.recurrence.frequency
@@ -108,27 +107,10 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return False
 
-    def _has_incomplete_instance_today(self, template_uid: str, today: date) -> bool:
-        """Check if there's an incomplete instance for today."""
-        person_entity_id = None
-        task_meta = self.store.get_task_metadata(template_uid)
-        if task_meta:
-            person_entity_id = task_meta.assigned_to_person
-
-        if not person_entity_id or person_entity_id not in self._todo_items:
-            return False
-
-        # Check if any todo item for this person matches today
-        today_str = today.isoformat()
-        for item in self._todo_items[person_entity_id]:
-            if not item.uid:
-                continue
-            # Check if UID matches pattern {template_uid}_{date}
-            if item.uid.startswith(f"{template_uid}_") and today_str in item.uid:
-                if item.status != TodoItemStatus.COMPLETED:
-                    return True
-
-        return False
+    @staticmethod
+    def _get_instance_uid(task_meta: TaskMetadata, day: date) -> str:
+        """Get the UID of the instance of a recurring task for a day."""
+        return f"{task_meta.uid}_{day.isoformat()}"
 
     async def _create_task_instance(self, task_meta: TaskMetadata, today: date) -> None:
         """Create a new instance of a recurring task."""
@@ -137,8 +119,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             task_meta.uid,
             today,
         )
-        # Instance UID pattern: {template_uid}_{date}
-        instance_uid = f"{task_meta.uid}_{today.isoformat()}"
+        instance_uid = self._get_instance_uid(task_meta, today)
 
         # Create task metadata for this instance
         instance_meta = TaskMetadata(
