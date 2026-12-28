@@ -78,14 +78,20 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
         """Return the todo items."""
         return self.coordinator.get_person_tasks(self._person_entity_id)
 
-    async def async_create_todo_item(self, item: TodoItem) -> None:
-        """Create a todo item."""
-        # Completing a task pays points, so only admins can create them.
-        # Automations have no user and are allowed, as for admin actions.
+    async def _async_require_admin(self) -> None:
+        """Raise if a user who is not an admin made the current call.
+
+        Tasks pay points, so other users can only check and uncheck them.
+        Automations have no user and are allowed, as for admin actions.
+        """
         if self._context and self._context.user_id:
             user = await self.hass.auth.async_get_user(self._context.user_id)
             if user is None or not user.is_admin:
                 raise Unauthorized(context=self._context, entity_id=self.entity_id)
+
+    async def async_create_todo_item(self, item: TodoItem) -> None:
+        """Create a todo item."""
+        await self._async_require_admin()
 
         # Create task with default values
         # Note: Extended metadata (points, recurrence) should be added via services
@@ -104,6 +110,13 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
             _LOGGER.warning("Cannot update todo item without UID")
             return
 
+        old_item = next((i for i in self.todo_items if i.uid == item.uid), None)
+        if old_item is None or (
+            (item.summary, item.due, item.description or None)
+            != (old_item.summary, old_item.due, old_item.description or None)
+        ):
+            await self._async_require_admin()
+
         old_status = self.coordinator.get_task_status(item.uid)
 
         # Update the task
@@ -118,6 +131,8 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         """Delete todo items."""
+        await self._async_require_admin()
+
         for uid in uids:
             await self.coordinator.async_delete_task(uid)
 

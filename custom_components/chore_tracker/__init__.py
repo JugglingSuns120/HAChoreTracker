@@ -630,8 +630,12 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     async_register_admin_service(
         hass, DOMAIN, SERVICE_CREATE_TASK, async_create_task, schema=CREATE_TASK_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_CREATE_REWARD, async_create_reward, schema=CREATE_REWARD_SCHEMA
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_CREATE_REWARD,
+        async_create_reward,
+        schema=CREATE_REWARD_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_CLAIM_REWARD, async_claim_reward, schema=CLAIM_REWARD_SCHEMA
