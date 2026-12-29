@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
@@ -23,6 +24,9 @@ CARD_FILES = [
     "chore-tracker-reward-claim-card.js",
     "chore-tracker-reward-approval-card.js",
 ]
+
+PANEL_FILE = "chore-tracker-panel.js"
+PANEL_URL_PATH = "chore-tracker"
 
 # Storage keys for tracking registered resources
 DATA_FRONTEND_REGISTERED = f"{DOMAIN}_frontend_registered"
@@ -95,6 +99,26 @@ async def async_register_frontend(hass: HomeAssistant) -> bool:
     )
 
     return True
+
+
+async def async_register_panel(hass: HomeAssistant) -> None:
+    """Add the page where admins manage tasks and rewards to the sidebar."""
+    integration = await async_get_integration(hass, DOMAIN)
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name="chore-tracker-panel",
+        sidebar_title="Chore Tracker",
+        sidebar_icon="mdi:broom",
+        module_url=f"{URL_BASE}/{PANEL_FILE}?v={integration.version}",
+        require_admin=True,
+    )
+
+
+@callback
+def async_remove_panel(hass: HomeAssistant) -> None:
+    """Remove the page from the sidebar."""
+    frontend.async_remove_panel(hass, PANEL_URL_PATH)
 
 
 async def _async_register_lovelace_resources(

@@ -4,7 +4,7 @@
   "categories": ["productivity_information.calendars_todos"],
   "codeowners": ["@JugglingSuns120"],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "lovelace", "person"],
+  "dependencies": ["frontend", "http", "lovelace", "panel_custom", "person"],
   "documentation": "https://github.com/JugglingSuns120/HAChoreTracker",
   "integration_type": "service",
   "iot_class": "local_polling",

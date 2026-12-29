@@ -12,6 +12,7 @@ A Home Assistant custom integration for family task and chore management with a 
 - Reward system with claim and approval workflow
 - "Up for grabs" tasks that any family member can claim
 - Custom Lovelace cards for task management
+- Sidebar page where admins manage tasks, rewards, claims and points
 - Todo list integration for each tracked person
 - Points sensors for tracking earned/spent points
 
@@ -48,6 +49,9 @@ For each tracked person:
 ### Task Management
 - `chore_tracker.assign_chore` - Assign a chore, daily task or reward goal to a person (admin only)
 - `chore_tracker.create_task` - Create a task (chore, goal, or bonus) (admin only)
+- `chore_tracker.update_task` - Change a task, including when it repeats (admin only)
+- `chore_tracker.delete_task` - Delete a task, or stop a repeating one (admin only)
+- `chore_tracker.get_task_definitions` - Get tasks with their schedule, repeating ones once (admin only)
 - `chore_tracker.claim_task` - Claim an up-for-grabs task
 - `chore_tracker.get_task` - Get task details
 - `chore_tracker.get_all_tasks` - Get all tasks with filters
@@ -60,6 +64,8 @@ For each tracked person:
 
 ### Rewards
 - `chore_tracker.create_reward` - Create a reward (admin only)
+- `chore_tracker.update_reward` - Change a reward (admin only)
+- `chore_tracker.delete_reward` - Delete a reward without pending claims (admin only)
 - `chore_tracker.claim_reward` - Claim a reward
 - `chore_tracker.approve_reward` - Approve a reward claim (admin only)
 - `chore_tracker.deny_reward` - Deny a reward claim (admin only)
@@ -68,6 +74,10 @@ For each tracked person:
 
 ### Points
 - `chore_tracker.adjust_points` - Manually adjust points for a person (admin only)
+
+## Admin Page
+
+Admins get a **Chore Tracker** page in the sidebar to add, edit and delete tasks and rewards, approve or deny claims, and adjust points. Changes to a repeating task apply to its open copy and to later days. Deleting a repeating task stops it.
 
 ## Lovelace Cards
 

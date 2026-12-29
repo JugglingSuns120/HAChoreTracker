@@ -84,6 +84,10 @@ Config Flow → Coordinator → Store → Home Assistant Storage
 - Exposes `points_spent`, `points_pending_approval`, `points_available` as attributes
 - Uses `RestoreEntity` to persist points across HA restarts
 
+### Admin Page
+
+**`www/chore-tracker-panel.js`** - Sidebar page for admins, registered in `frontend.py` while the config entry is loaded. It uses the services, and `get_task_definitions` for templates and one-time tasks
+
 ### Key Business Rules
 
 1. **Daily task points**: Awarded for all of a day's daily tasks once every one is completed. Unchecking a task takes its points back (for daily tasks, those of the whole day)
@@ -93,10 +97,10 @@ Config Flow → Coordinator → Store → Home Assistant Storage
 
 ### Services
 
-The integration exposes 14 services for frontend/automation interaction:
-- Task management: `assign_chore`, `create_task`, `get_task`, `get_all_tasks`, `get_up_for_grabs_tasks`
+The integration exposes 21 services for frontend/automation interaction:
+- Task management: `assign_chore`, `create_task`, `get_task`, `get_all_tasks`, `get_up_for_grabs_tasks`, `claim_task`, `update_task`, `delete_task`, `get_task_definitions`
 - View services: `get_daily_view`, `get_weekly_view`, `get_person_summary`
-- Rewards: `create_reward`, `claim_reward`, `approve_reward`, `deny_reward`, `get_rewards`, `get_reward_claims`
+- Rewards: `create_reward`, `update_reward`, `delete_reward`, `claim_reward`, `approve_reward`, `deny_reward`, `get_rewards`, `get_reward_claims`
 - Points: `adjust_points`
 
 Services with `SupportsResponse.ONLY` return data (for use in templates/scripts).

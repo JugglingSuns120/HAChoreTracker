@@ -22,6 +22,11 @@ SERVICE_GET_REWARD_CLAIMS = "get_reward_claims"
 SERVICE_GET_PERSON_SUMMARY = "get_person_summary"
 SERVICE_GET_UP_FOR_GRABS_TASKS = "get_up_for_grabs_tasks"
 SERVICE_CLAIM_TASK = "claim_task"
+SERVICE_GET_TASK_DEFINITIONS = "get_task_definitions"
+SERVICE_UPDATE_TASK = "update_task"
+SERVICE_DELETE_TASK = "delete_task"
+SERVICE_UPDATE_REWARD = "update_reward"
+SERVICE_DELETE_REWARD = "delete_reward"
 
 # Service fields
 ATTR_NAME = "name"
@@ -53,6 +58,7 @@ ATTR_AVAILABLE_ONLY = "available_only"
 ATTR_CREATED_BY = "created_by"
 ATTR_PENDING_ONLY = "pending_only"
 ATTR_REPEATABLE = "repeatable"
+ATTR_AVAILABLE = "available"
 
 # Events
 EVENT_CONFETTI_TRIGGER = "chore_tracker_confetti_trigger"

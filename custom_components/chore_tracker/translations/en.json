@@ -125,6 +125,26 @@
     "claim_task": {
       "name": "Claim task",
       "description": "Claim an up-for-grabs task and assign it to a person"
+    },
+    "update_task": {
+      "name": "Update task",
+      "description": "Change a task. Changes to a repeating task also apply to its open copy"
+    },
+    "delete_task": {
+      "name": "Delete task",
+      "description": "Delete a task. Deleting a repeating task stops it"
+    },
+    "get_task_definitions": {
+      "name": "Get task definitions",
+      "description": "Get one-time tasks, and repeating tasks once with their schedule"
+    },
+    "update_reward": {
+      "name": "Update reward",
+      "description": "Change a reward. Existing claims keep their name and cost"
+    },
+    "delete_reward": {
+      "name": "Delete reward",
+      "description": "Delete a reward that has no pending claims"
     }
   }
 }

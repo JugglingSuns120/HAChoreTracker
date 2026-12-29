@@ -24,7 +24,7 @@ def frozen_time(freezer: FrozenDateTimeFactory) -> None:
 @pytest.fixture(autouse=True)
 def mock_dependencies(hass: HomeAssistant) -> Generator[None]:
     """Skip setting up the frontend, which needs packages the tests do not."""
-    for component in ("frontend", "http", "lovelace", "person"):
+    for component in ("frontend", "http", "lovelace", "panel_custom", "person"):
         hass.config.components.add(component)
     with patch("custom_components.chore_tracker.async_register_frontend"):
         yield

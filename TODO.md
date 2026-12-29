@@ -22,7 +22,7 @@
 
 ## Improvements
 
-- [ ] Let edits to a repeating task apply to the days after it too
+- [ ] Let edits to a repeating task from the to-do list apply to the days after it too, as they do from the admin page
 - [ ] Decide on reward goals: build them out or remove them, they work like chores now
 - [ ] Decide how completed tasks get cleaned up, only an admin can clear them now
 - [ ] Add tests for the cards, which need Node
@@ -30,6 +30,7 @@
 
 ## Done
 
+- [x] Add an admin page to manage tasks, rewards, claims and points
 - [x] Clear missed copies of repeating tasks after an upgrade, and after a task stops repeating
 - [x] List the integration on the integrations page and not under helpers
 - [x] Keep tasks that are added from the to-do list

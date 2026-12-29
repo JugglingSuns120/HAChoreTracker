@@ -163,7 +163,7 @@ class Reward:
     name: str
     description: str
     point_cost: int
-    created_by_person: str
+    created_by_person: str | None
     available: bool = True
     repeatable: bool = True  # If False, reward becomes unavailable after approval
 
@@ -204,6 +204,9 @@ class RewardClaim:
     approved: bool = False
     approved_by_person: str | None = None
     approved_at: datetime | None = None
+    # As they were when claiming, the reward can change or be deleted later
+    reward_name: str | None = None
+    point_cost: int | None = None
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -215,6 +218,8 @@ class RewardClaim:
             "approved": self.approved,
             "approved_by_person": self.approved_by_person,
             "approved_at": self.approved_at.isoformat() if self.approved_at else None,
+            "reward_name": self.reward_name,
+            "point_cost": self.point_cost,
         }
 
     @classmethod
@@ -228,4 +233,6 @@ class RewardClaim:
             approved=data.get("approved", False),
             approved_by_person=data.get("approved_by_person"),
             approved_at=datetime.fromisoformat(data["approved_at"]) if data.get("approved_at") else None,
+            reward_name=data.get("reward_name"),
+            point_cost=data.get("point_cost"),
         )

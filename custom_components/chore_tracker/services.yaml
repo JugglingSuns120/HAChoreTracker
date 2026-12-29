@@ -51,6 +51,12 @@ assign_chore:
       required: false
       selector:
         date:
+    description:
+      name: Description
+      description: Additional details about the chore
+      required: false
+      selector:
+        text:
     up_for_grabs:
       name: Up for grabs
       description: Anyone can claim this chore
@@ -181,8 +187,8 @@ create_reward:
           max: 10000
     person:
       name: Created by
-      description: Person creating this reward
-      required: true
+      description: Person creating this reward (defaults to you)
+      required: false
       selector:
         entity:
           domain: person
@@ -226,8 +232,8 @@ approve_reward:
         text:
     approver:
       name: Approver
-      description: Person approving the claim
-      required: true
+      description: Person approving the claim (defaults to you)
+      required: false
       selector:
         entity:
           domain: person
@@ -436,3 +442,155 @@ claim_task:
       selector:
         entity:
           domain: person
+
+update_task:
+  name: Update task
+  description: Change a task. Changes to a repeating task also apply to its open copy
+  fields:
+    task_uid:
+      name: Task UID
+      description: Unique identifier of the task
+      required: true
+      selector:
+        text:
+    name:
+      name: Task name
+      description: New name
+      required: false
+      selector:
+        text:
+    points:
+      name: Points
+      description: New point value
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1000
+    person:
+      name: Assigned to
+      description: Person to assign the task to
+      required: false
+      selector:
+        entity:
+          domain: person
+    task_type:
+      name: Task type
+      description: New type
+      required: false
+      selector:
+        select:
+          options:
+            - "daily_task"
+            - "chore"
+            - "reward_goal"
+    due_date:
+      name: Due date
+      description: When the task is due
+      required: false
+      selector:
+        date:
+    description:
+      name: Description
+      description: Additional details, leave empty to remove them
+      required: false
+      selector:
+        text:
+    up_for_grabs:
+      name: Up for grabs
+      description: Anyone can claim this task
+      required: false
+      selector:
+        boolean:
+    recurrence_frequency:
+      name: Recurrence frequency
+      description: How often the task repeats. Replaces the days of week and end date too
+      required: false
+      selector:
+        select:
+          options:
+            - "daily"
+            - "weekly"
+            - "specific_days"
+            - "one_time"
+    recurrence_days_of_week:
+      name: Recurrence days of week
+      description: Days of the week (0=Monday, 6=Sunday). Required for specific_days frequency.
+      required: false
+      selector:
+        object:
+    recurrence_end_date:
+      name: Recurrence end date
+      description: Date when recurrence stops
+      required: false
+      selector:
+        date:
+
+delete_task:
+  name: Delete task
+  description: Delete a task. Deleting a repeating task stops it
+  fields:
+    task_uid:
+      name: Task UID
+      description: Unique identifier of the task
+      required: true
+      selector:
+        text:
+
+get_task_definitions:
+  name: Get task definitions
+  description: Get one-time tasks, and repeating tasks once with their schedule
+
+update_reward:
+  name: Update reward
+  description: Change a reward. Existing claims keep their name and cost
+  fields:
+    reward_uid:
+      name: Reward UID
+      description: Unique identifier of the reward
+      required: true
+      selector:
+        text:
+    name:
+      name: Reward name
+      description: New name
+      required: false
+      selector:
+        text:
+    point_cost:
+      name: Point cost
+      description: New cost in points
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 10000
+    description:
+      name: Description
+      description: New description
+      required: false
+      selector:
+        text:
+    repeatable:
+      name: Repeatable
+      description: Can be claimed again after a claim is approved
+      required: false
+      selector:
+        boolean:
+    available:
+      name: Available
+      description: Can be claimed
+      required: false
+      selector:
+        boolean:
+
+delete_reward:
+  name: Delete reward
+  description: Delete a reward that has no pending claims
+  fields:
+    reward_uid:
+      name: Reward UID
+      description: Unique identifier of the reward
+      required: true
+      selector:
+        text:

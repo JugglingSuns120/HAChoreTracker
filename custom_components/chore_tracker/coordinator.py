@@ -37,6 +37,16 @@ _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(minutes=5)
 
+# Fields that the instances of a repeating task copy from it
+INSTANCE_FIELDS = (
+    "name",
+    "task_type",
+    "points",
+    "assigned_to_person",
+    "up_for_grabs",
+    "description",
+)
+
 
 class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator to manage chore tracker data and business logic."""
@@ -399,10 +409,85 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._todo_items[person_id][i] = item
                     break
 
-    async def async_delete_task(self, uid: str) -> None:
-        """Delete a task."""
+    async def async_edit_task(self, uid: str, changes: dict[str, Any]) -> None:
+        """Change fields of a task.
+
+        Changes to a repeating task also apply to its open instance.
+        """
         task_meta = self.store.get_task_metadata(uid)
         if not task_meta:
+            raise ServiceValidationError("Task not found")
+        if task_meta.completed_at:
+            raise ServiceValidationError("Completed tasks can not be changed")
+
+        updated = replace(task_meta, **changes)
+        if "recurrence" in changes:
+            if updated.recurrence and self._get_instance_day(uid):
+                raise ServiceValidationError(
+                    "This is one day of a repeating task, change that task instead"
+                )
+            if updated.recurrence and not updated.repeats:
+                raise ServiceValidationError("Select the days to repeat the task on")
+            if task_meta.repeats and not updated.repeats:
+                raise ServiceValidationError(
+                    "A repeating task can not become a one-time task, delete it instead"
+                )
+        if (
+            updated.assigned_to_person != task_meta.assigned_to_person
+            and not self.store.get_person_profile(updated.assigned_to_person)
+        ):
+            raise ServiceValidationError("Person profile not found")
+
+        edited = [(task_meta, updated)]
+        if (
+            task_meta.repeats
+            and (instance_uid := self._get_last_instance_uid(task_meta))
+            and (instance := self.store.get_task_metadata(instance_uid))
+            and not instance.completed_at
+        ):
+            instance_changes = {
+                field: getattr(updated, field)
+                for field in INSTANCE_FIELDS
+                if getattr(updated, field) != getattr(task_meta, field)
+            }
+            if task_meta.up_for_grabs and not instance.up_for_grabs:
+                # Someone claimed this instance, so it stays theirs
+                instance_changes.pop("assigned_to_person", None)
+                instance_changes.pop("up_for_grabs", None)
+            edited.append((instance, replace(instance, **instance_changes)))
+
+        for _, new in edited:
+            await self.store.async_update_task_metadata(new)
+        await self.async_check_recurring_tasks()
+
+        # Listed items are reused, so drop the outdated ones first
+        uids = {old.uid for old, _ in edited}
+        for person_id in {
+            task.assigned_to_person for versions in edited for task in versions
+        }:
+            self._todo_items[person_id] = [
+                item
+                for item in self.get_person_tasks(person_id)
+                if item.uid not in uids
+            ]
+            self.refresh_person_tasks(person_id)
+
+    async def async_delete_task(self, uid: str) -> None:
+        """Delete a task. Deleting a repeating task stops it."""
+        task_meta = self.store.get_task_metadata(uid)
+        if not task_meta:
+            return
+
+        if task_meta.repeats:
+            # An open instance of today would keep the day from being completed
+            instance = self.store.get_task_metadata(
+                self._get_instance_uid(task_meta, dt_util.now().date())
+            )
+            await self.store.async_remove_task_metadata(uid)
+            if instance and not instance.completed_at:
+                await self.async_delete_task(instance.uid)
+            for person_id in self._todo_items:
+                self.refresh_person_tasks(person_id)
             return
 
         # Deleting the open instance of today is how a repeating task is stopped
@@ -442,7 +527,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         name: str,
         description: str,
         point_cost: int,
-        created_by: str,
+        created_by: str | None,
         repeatable: bool = True,
     ) -> str:
         """Create a new reward."""
@@ -457,6 +542,41 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         await self.store.async_add_reward(reward)
         return reward.uid
+
+    async def async_edit_reward(self, uid: str, changes: dict[str, Any]) -> None:
+        """Change fields of a reward. Existing claims keep their name and cost."""
+        reward = self.store.get_reward(uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+        await self._async_complete_claims(reward)
+        await self.store.async_update_reward(replace(reward, **changes))
+
+    async def async_delete_reward(self, uid: str) -> None:
+        """Delete a reward. Approved claims stay in the history."""
+        reward = self.store.get_reward(uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+        if any(
+            claim.reward_uid == uid for claim in self.store.get_pending_reward_claims()
+        ):
+            raise ServiceValidationError(
+                "Approve or deny the pending claims of this reward first"
+            )
+        await self._async_complete_claims(reward)
+        await self.store.async_remove_reward(uid)
+
+    async def _async_complete_claims(self, reward: Reward) -> None:
+        """Store the name and cost on claims from before these were stored."""
+        for claim in self.store.get_all_reward_claims():
+            if claim.reward_uid == reward.uid and claim.point_cost is None:
+                claim.reward_name = reward.name
+                claim.point_cost = reward.point_cost
+                await self.store.async_update_reward_claim(claim)
+
+    @staticmethod
+    def _get_claim_cost(claim: RewardClaim, reward: Reward) -> int:
+        """Get the points that were reserved for a claim."""
+        return reward.point_cost if claim.point_cost is None else claim.point_cost
 
     async def async_claim_reward(
         self,
@@ -493,6 +613,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             reward_uid=reward_uid,
             claimant_person=person_entity_id,
             claimed_at=dt_util.now(),
+            reward_name=reward.name,
+            point_cost=reward.point_cost,
         )
 
         # Update pending points
@@ -513,7 +635,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_approve_reward(
         self,
         claim_uid: str,
-        approver_person_entity_id: str,
+        approver_person_entity_id: str | None,
     ) -> None:
         """Approve a reward claim."""
         claim = self.store.get_reward_claim(claim_uid)
@@ -537,8 +659,9 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         claim.approved_at = dt_util.now()
 
         # Update points
-        profile.points_spent += reward.point_cost
-        profile.points_pending_approval -= reward.point_cost
+        point_cost = self._get_claim_cost(claim, reward)
+        profile.points_spent += point_cost
+        profile.points_pending_approval -= point_cost
 
         # Mark non-repeatable rewards as unavailable after approval
         if not reward.repeatable:
@@ -569,7 +692,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "person": claim.claimant_person,
                     "type": "reward_claimed",
                     "reward_name": reward.name,
-                    "points": reward.point_cost,
+                    "points": point_cost,
                 },
             )
 
@@ -581,7 +704,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "person": claim.claimant_person,
                 "reward_uid": reward.uid,
                 "reward_name": reward.name,
-                "points": reward.point_cost,
+                "points": point_cost,
             },
         )
 
@@ -603,7 +726,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ServiceValidationError("Person profile not found")
 
         # Release pending points
-        profile.points_pending_approval -= reward.point_cost
+        profile.points_pending_approval -= self._get_claim_cost(claim, reward)
 
         await self.store.async_update_person_profile(profile)
         await self.store.async_remove_reward_claim(claim_uid)
@@ -708,6 +831,44 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         return self._combine_task_data(item, meta)
                     return None
         return None
+
+    def get_task_definitions(self) -> list[dict[str, Any]]:
+        """Get one-time tasks, and repeating tasks with their last instance."""
+        definitions = []
+        for task_meta in self.store.get_all_task_metadata():
+            if self._get_instance_day(task_meta.uid):
+                continue
+            current: TaskMetadata | None = task_meta
+            if task_meta.repeats:
+                uid = self._get_last_instance_uid(task_meta)
+                current = self.store.get_task_metadata(uid) if uid else None
+            data = task_meta.to_dict()
+            definitions.append(
+                {
+                    key: data[key]
+                    for key in (
+                        "uid",
+                        "name",
+                        "task_type",
+                        "points",
+                        "description",
+                        "due",
+                        "assigned_to_person",
+                        "assigned_by_person",
+                        "up_for_grabs",
+                        "last_instance",
+                        "created_at",
+                    )
+                }
+                | {
+                    "repeats": task_meta.repeats,
+                    "recurrence": data["recurrence"] if task_meta.repeats else None,
+                    # None when a repeating task has no instance at the moment
+                    "status": current
+                    and ("completed" if current.completed_at else "needs_action"),
+                }
+            )
+        return definitions
 
     def get_all_tasks_filtered(
         self,
