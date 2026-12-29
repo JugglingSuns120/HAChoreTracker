@@ -30,6 +30,7 @@
 
 ## Done
 
+- [x] Clear missed copies of repeating tasks after an upgrade, and after a task stops repeating
 - [x] List the integration on the integrations page and not under helpers
 - [x] Keep tasks that are added from the to-do list
 - [x] Keep due dates and descriptions across restarts

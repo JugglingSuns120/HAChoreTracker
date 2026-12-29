@@ -75,8 +75,23 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         today = now.date()
 
         for task_meta in self.store.get_all_task_metadata():
+            await self._async_restore_last_instance(task_meta)
             if self._should_create_new_instance(task_meta, today):
                 await self._create_task_instance(task_meta, today)
+
+    async def _async_restore_last_instance(self, task_meta: TaskMetadata) -> None:
+        """Find the last instance of a repeating task from before it was stored."""
+        if not task_meta.repeats or task_meta.last_instance:
+            return
+        days = [
+            day
+            for other in self.store.get_all_task_metadata()
+            if other.uid.rpartition("_")[0] == task_meta.uid
+            and (day := self._get_instance_day(other.uid))
+        ]
+        if days:
+            task_meta.last_instance = max(days)
+            await self.store.async_update_task_metadata(task_meta)
 
     def _should_create_new_instance(self, task_meta: TaskMetadata, today: date) -> bool:
         """Determine if a new instance should be created."""
@@ -111,6 +126,17 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _get_instance_uid(task_meta: TaskMetadata, day: date) -> str:
         """Get the UID of the instance of a recurring task for a day."""
         return f"{task_meta.uid}_{day.isoformat()}"
+
+    @staticmethod
+    def _get_instance_day(uid: str) -> date | None:
+        """Get the day from the UID of an instance, None for other tasks."""
+        template_uid, _, day = uid.rpartition("_")
+        if not template_uid:
+            return None
+        try:
+            return date.fromisoformat(day)
+        except ValueError:
+            return None
 
     async def _create_task_instance(self, task_meta: TaskMetadata, today: date) -> None:
         """Create a new instance of a recurring task."""
@@ -147,17 +173,22 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return if a task belongs in the list of its person.
 
         Repeating tasks are listed through their instances. A missed instance
-        makes way for the next one.
+        makes way for the next one, and is gone when the task stops repeating.
         """
         if task_meta.repeats:
             return False
-        if task_meta.completed_at or not (template := self._get_template(task_meta)):
+        if task_meta.completed_at or not self._get_instance_day(task_meta.uid):
             return True
-        return (
-            template.last_instance is None
-            or task_meta.uid
-            == self._get_instance_uid(template, template.last_instance)
+        template = self._get_template(task_meta)
+        return template is not None and task_meta.uid == self._get_last_instance_uid(
+            template
         )
+
+    def _get_last_instance_uid(self, template: TaskMetadata) -> str | None:
+        """Get the UID of the last instance of a repeating task."""
+        if template.last_instance is None:
+            return None
+        return self._get_instance_uid(template, template.last_instance)
 
     def refresh_person_tasks(self, person_entity_id: str) -> None:
         """Rebuild the todo items of a person from the stored tasks."""
@@ -262,12 +293,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _get_task_day(self, task_meta: TaskMetadata) -> date | None:
         """Get the day a task is for, from its due date or recurring instance UID."""
-        if task_meta.due:
-            return task_meta.due
-        try:
-            return date.fromisoformat(task_meta.uid.rpartition("_")[2])
-        except ValueError:
-            return None
+        return task_meta.due or self._get_instance_day(task_meta.uid)
 
     def _get_daily_tasks(self, person_entity_id: str, day: date) -> list[TaskMetadata]:
         """Get daily tasks for a day, and undated ones that were completed on it."""
