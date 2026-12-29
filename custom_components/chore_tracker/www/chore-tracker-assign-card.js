@@ -8,10 +8,29 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "chore-tracker-assign-card",
   name: "Chore Tracker Assign",
-  description: "Form to assign chores to family members",
+  description: "Form to assign chores and tasks to family members",
   preview: true,
   documentationURL: "https://github.com/yourusername/chore_tracker",
 });
+
+const TASK_TYPES = {
+  chore: "Chore",
+  daily_task: "Daily Task",
+  reward_goal: "Reward Goal",
+};
+
+// Each tracked person has a to-do list that names them in an attribute
+function getTrackedPersons(hass) {
+  return Object.values(hass?.states || {})
+    .filter((state) => state.entity_id.startsWith("todo."))
+    .map((state) => state.attributes.person_entity_id)
+    .filter((personId) => personId && hass.states[personId])
+    .map((personId) => ({
+      id: personId,
+      name: hass.states[personId].attributes.friendly_name ||
+        personId.replace("person.", "").replace(/_/g, " "),
+    }));
+}
 
 class ChoreTrackerAssignCard extends HTMLElement {
   constructor() {
@@ -27,10 +46,10 @@ class ChoreTrackerAssignCard extends HTMLElement {
     const oldHass = this._hass;
     this._hass = hass;
 
-    // Refresh person list on first hass set or if states changed
-    if (!oldHass) {
+    // Rendering again clears the form, so only do that until there are people
+    if (!oldHass || !this._persons.length) {
       this._refreshPersons();
-      this._render();
+      if (!oldHass || this._persons.length) this._render();
     }
   }
 
@@ -73,38 +92,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
   _refreshPersons() {
     if (!this._hass) return;
 
-    // Find tracked persons via todo entities
-    const trackedPersons = [];
-    for (const entityId of Object.keys(this._hass.states)) {
-      if (entityId.startsWith("todo.") && entityId.includes("tasks_and_chores")) {
-        const state = this._hass.states[entityId];
-        const personId = state?.attributes?.person_entity_id;
-        if (personId && this._hass.states[personId]) {
-          const personState = this._hass.states[personId];
-          trackedPersons.push({
-            id: personId,
-            name: personState?.attributes?.friendly_name ||
-              personId.replace("person.", "").replace(/_/g, " "),
-          });
-        }
-      }
-    }
-
-    // Fall back to all person entities if none tracked
-    if (trackedPersons.length === 0) {
-      for (const entityId of Object.keys(this._hass.states)) {
-        if (entityId.startsWith("person.")) {
-          const state = this._hass.states[entityId];
-          trackedPersons.push({
-            id: entityId,
-            name: state?.attributes?.friendly_name ||
-              entityId.replace("person.", "").replace(/_/g, " "),
-          });
-        }
-      }
-    }
-
-    this._persons = trackedPersons;
+    this._persons = getTrackedPersons(this._hass);
   }
 
   _getStyles() {
@@ -283,6 +271,21 @@ class ChoreTrackerAssignCard extends HTMLElement {
 
   _render() {
     const styles = this._getStyles();
+
+    if (this._hass?.user && !this._hass.user.is_admin) {
+      this.shadowRoot.innerHTML = `
+        <style>${styles}</style>
+        <ha-card>
+          <div class="card-header">
+            <ha-icon icon="mdi:clipboard-plus-outline"></ha-icon>
+            <span class="card-title">${this._escapeHtml(this._config.title)}</span>
+          </div>
+          <div class="form-container">Only administrators can assign tasks.</div>
+        </ha-card>
+      `;
+      return;
+    }
+
     const defaultPerson = this._config.default_person || "";
     const defaultPoints = this._config.default_points || 10;
 
@@ -323,8 +326,16 @@ class ChoreTrackerAssignCard extends HTMLElement {
         <div class="form-container">
           <!-- Required fields -->
           <div class="form-section">
+            <div class="form-row">
+              <label for="task_type">Type *</label>
+              <select id="task_type">
+                ${Object.entries(TASK_TYPES)
+                  .map(([value, label]) => `<option value="${value}">${label}</option>`)
+                  .join("")}
+              </select>
+            </div>
             <div class="form-row" id="name-row">
-              <label for="name">Chore Name *</label>
+              <label for="name">Name *</label>
               <input type="text" id="name" placeholder="e.g., Clean your room" />
             </div>
             <div class="form-row" id="points-row">
@@ -334,7 +345,9 @@ class ChoreTrackerAssignCard extends HTMLElement {
             <div class="form-row" id="person-row">
               <label for="person">Assign To *</label>
               <select id="person">
-                <option value="">Select a person...</option>
+                <option value="">
+                  ${this._persons.length ? "Select a person..." : "No tracked people, add them in the Chore Tracker settings"}
+                </option>
                 ${personOptions}
               </select>
             </div>
@@ -407,6 +420,10 @@ class ChoreTrackerAssignCard extends HTMLElement {
       submitBtn.addEventListener("click", () => this._handleSubmit());
     }
 
+    this.shadowRoot.getElementById("task_type").addEventListener("change", () => {
+      this._handleTypeChange();
+    });
+
     // Recurrence frequency change
     const frequencySelect = this.shadowRoot.getElementById("recurrence_frequency");
     if (frequencySelect) {
@@ -437,6 +454,30 @@ class ChoreTrackerAssignCard extends HTMLElement {
     });
   }
 
+  _getTypeLabel() {
+    return TASK_TYPES[this.shadowRoot.getElementById("task_type").value];
+  }
+
+  _handleTypeChange() {
+    this._updateSubmitLabel();
+
+    // Daily tasks usually repeat every day, so suggest that
+    const frequencySelect = this.shadowRoot.getElementById("recurrence_frequency");
+    if (!frequencySelect) return;
+    const isDaily = this.shadowRoot.getElementById("task_type").value === "daily_task";
+    if (isDaily && !frequencySelect.value) {
+      frequencySelect.value = "daily";
+    } else if (!isDaily && frequencySelect.value === "daily") {
+      frequencySelect.value = "";
+    }
+    this._toggleRecurrenceOptions(frequencySelect.value);
+  }
+
+  _updateSubmitLabel() {
+    this.shadowRoot.getElementById("submit-btn").innerHTML =
+      `<ha-icon icon="mdi:check"></ha-icon><span>Assign ${this._getTypeLabel()}</span>`;
+  }
+
   _toggleRecurrenceOptions(frequency) {
     const daysContainer = this.shadowRoot.getElementById("days-picker-container");
     const endDateContainer = this.shadowRoot.getElementById("end-date-container");
@@ -464,7 +505,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
     // Required: name
     const name = this.shadowRoot.getElementById("name").value.trim();
     if (!name) {
-      errors.push({ field: "name-row", message: "Chore name is required" });
+      errors.push({ field: "name-row", message: "Name is required" });
     }
 
     // Required: points
@@ -516,7 +557,9 @@ class ChoreTrackerAssignCard extends HTMLElement {
     }
 
     // Build service data
+    const typeLabel = this._getTypeLabel();
     const serviceData = {
+      task_type: this.shadowRoot.getElementById("task_type").value,
       name: this.shadowRoot.getElementById("name").value.trim(),
       points: parseInt(this.shadowRoot.getElementById("points").value, 10),
       person: this.shadowRoot.getElementById("person").value,
@@ -568,19 +611,21 @@ class ChoreTrackerAssignCard extends HTMLElement {
         serviceData
       );
 
-      this._showToast("Chore assigned successfully!");
+      this._showToast(`${typeLabel} assigned successfully!`);
       this._resetForm();
     } catch (err) {
-      console.error("Failed to assign chore:", err);
-      this._showToast("Failed to assign chore: " + (err.message || "Unknown error"));
+      console.error("Failed to assign task:", err);
+      this._showToast(`Failed to assign ${typeLabel.toLowerCase()}: ` + (err.message || "Unknown error"));
     } finally {
       this._submitting = false;
       submitBtn.disabled = false;
-      submitBtn.innerHTML = '<ha-icon icon="mdi:check"></ha-icon><span>Assign Chore</span>';
+      this._updateSubmitLabel();
     }
   }
 
   _resetForm() {
+    this.shadowRoot.getElementById("task_type").value = "chore";
+
     // Reset text inputs
     this.shadowRoot.getElementById("name").value = "";
     this.shadowRoot.getElementById("points").value = this._config.default_points || 10;
@@ -665,20 +710,8 @@ class ChoreTrackerAssignCardEditor extends HTMLElement {
     this._render();
   }
 
-  _getPersonEntities() {
-    if (!this._hass) return [];
-
-    return Object.keys(this._hass.states)
-      .filter(entityId => entityId.startsWith("person."))
-      .map(entityId => ({
-        id: entityId,
-        name: this._hass.states[entityId]?.attributes?.friendly_name ||
-          entityId.replace("person.", "").replace(/_/g, " "),
-      }));
-  }
-
   _render() {
-    const persons = this._getPersonEntities();
+    const persons = getTrackedPersons(this._hass);
 
     const personOptions = persons
       .map(p => `

@@ -33,6 +33,12 @@ mypy homeassistant/components/chore_tracker
 ruff format homeassistant/components/chore_tracker
 ```
 
+Tests are in `tests/`. Run them from the root of this repository, in a virtual environment of its own:
+```bash
+uv venv && uv pip install -r requirements_test.txt
+.venv/bin/pytest -n auto
+```
+
 ## Architecture
 
 ### Data Flow
@@ -78,19 +84,23 @@ Config Flow → Coordinator → Store → Home Assistant Storage
 - Exposes `points_spent`, `points_pending_approval`, `points_available` as attributes
 - Uses `RestoreEntity` to persist points across HA restarts
 
+### Admin Page
+
+**`www/chore-tracker-panel.js`** - Sidebar page for admins, registered in `frontend.py` while the config entry is loaded. It uses the services, and `get_task_definitions` for templates and one-time tasks
+
 ### Key Business Rules
 
-1. **Daily task points**: Only awarded when ALL daily tasks for a person are completed
+1. **Daily task points**: Awarded for all of a day's daily tasks once every one is completed. Unchecking a task takes its points back (for daily tasks, those of the whole day)
 2. **Reward claims**: Require parent approval before points are deducted
-3. **Recurring tasks**: Coordinator creates new instances based on recurrence pattern
+3. **Recurring tasks**: Coordinator creates an instance per day from a template. Only instances are listed, and a missed one is replaced by the next. Deleting today's open instance also deletes the template. Open instances without a template are not listed, but stay stored so that past days can not be completed without them
 4. **Up for grabs**: Tasks can be claimable by anyone (not yet fully implemented)
 
 ### Services
 
-The integration exposes 14 services for frontend/automation interaction:
-- Task management: `assign_chore`, `create_task`, `get_task`, `get_all_tasks`, `get_up_for_grabs_tasks`
+The integration exposes 21 services for frontend/automation interaction:
+- Task management: `assign_chore`, `create_task`, `get_task`, `get_all_tasks`, `get_up_for_grabs_tasks`, `claim_task`, `update_task`, `delete_task`, `get_task_definitions`
 - View services: `get_daily_view`, `get_weekly_view`, `get_person_summary`
-- Rewards: `create_reward`, `claim_reward`, `approve_reward`, `deny_reward`, `get_rewards`, `get_reward_claims`
+- Rewards: `create_reward`, `update_reward`, `delete_reward`, `claim_reward`, `approve_reward`, `deny_reward`, `get_rewards`, `get_reward_claims`
 - Points: `adjust_points`
 
 Services with `SupportsResponse.ONLY` return data (for use in templates/scripts).
@@ -106,7 +116,6 @@ Single instance only. Configuration stored in `entry.options`:
 - `persons`: List of person entity IDs to track
 - Default point values for tasks/chores/rewards
 - Confetti animation toggles
-- Auto-delete interval for completed tasks
 
 ## File Dependencies
 
@@ -122,5 +131,5 @@ todo.py, sensor.py (platforms)
 
 - Depends on `person` domain (required in manifest)
 - Uses person entity IDs as primary keys for tracking
-- Integration type: `helper` (utility integration)
+- Integration type: `service`, so it is listed on the integrations page and not under helpers
 - Quality scale target: Bronze

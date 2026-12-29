@@ -11,7 +11,6 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    CONF_AUTO_DELETE_COMPLETED_DAYS,
     CONF_CONFETTI_DAILY_COMPLETION,
     CONF_CONFETTI_REWARD_APPROVAL,
     CONF_DEFAULT_CHORE_POINTS,
@@ -21,7 +20,6 @@ from .const import (
     CONF_PERSONS,
     CONF_REQUIRE_REWARD_APPROVAL,
     CONF_UPDATE_INTERVAL,
-    DEFAULT_AUTO_DELETE_COMPLETED_DAYS,
     DEFAULT_CHORE_POINTS,
     DEFAULT_CONFETTI_DAILY_COMPLETION,
     DEFAULT_CONFETTI_REWARD_APPROVAL,
@@ -141,12 +139,6 @@ class ChoreTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_REQUIRE_REWARD_APPROVAL, DEFAULT_REQUIRE_REWARD_APPROVAL
                     ),
                 ): cv.boolean,
-                vol.Optional(
-                    CONF_AUTO_DELETE_COMPLETED_DAYS,
-                    default=current_options.get(
-                        CONF_AUTO_DELETE_COMPLETED_DAYS, DEFAULT_AUTO_DELETE_COMPLETED_DAYS
-                    ),
-                ): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
             }
         )
 
@@ -244,11 +236,5 @@ class ChoreTrackerOptionsFlow(OptionsFlow):
                         CONF_REQUIRE_REWARD_APPROVAL, DEFAULT_REQUIRE_REWARD_APPROVAL
                     ),
                 ): cv.boolean,
-                vol.Optional(
-                    CONF_AUTO_DELETE_COMPLETED_DAYS,
-                    default=current_options.get(
-                        CONF_AUTO_DELETE_COMPLETED_DAYS, DEFAULT_AUTO_DELETE_COMPLETED_DAYS
-                    ),
-                ): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
             }
         )

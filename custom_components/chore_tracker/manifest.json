@@ -1,14 +1,15 @@
 {
   "domain": "chore_tracker",
   "name": "Chore Tracker",
+  "categories": ["productivity_information.calendars_todos"],
   "codeowners": ["@JugglingSuns120"],
   "config_flow": true,
+  "dependencies": ["frontend", "http", "lovelace", "panel_custom", "person"],
   "documentation": "https://github.com/JugglingSuns120/HAChoreTracker",
-  "issue_tracker": "https://github.com/JugglingSuns120/HAChoreTracker/issues",
-  "integration_type": "helper",
+  "integration_type": "service",
   "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/JugglingSuns120/HAChoreTracker/issues",
+  "quality_scale": "bronze",
   "requirements": [],
-  "dependencies": ["person", "frontend", "http"],
-  "version": "0.3.1",
-  "quality_scale": "bronze"
+  "version": "0.3.1"
 }

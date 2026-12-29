@@ -22,6 +22,11 @@ SERVICE_GET_REWARD_CLAIMS = "get_reward_claims"
 SERVICE_GET_PERSON_SUMMARY = "get_person_summary"
 SERVICE_GET_UP_FOR_GRABS_TASKS = "get_up_for_grabs_tasks"
 SERVICE_CLAIM_TASK = "claim_task"
+SERVICE_GET_TASK_DEFINITIONS = "get_task_definitions"
+SERVICE_UPDATE_TASK = "update_task"
+SERVICE_DELETE_TASK = "delete_task"
+SERVICE_UPDATE_REWARD = "update_reward"
+SERVICE_DELETE_REWARD = "delete_reward"
 
 # Service fields
 ATTR_NAME = "name"
@@ -53,6 +58,7 @@ ATTR_AVAILABLE_ONLY = "available_only"
 ATTR_CREATED_BY = "created_by"
 ATTR_PENDING_ONLY = "pending_only"
 ATTR_REPEATABLE = "repeatable"
+ATTR_AVAILABLE = "available"
 
 # Events
 EVENT_CONFETTI_TRIGGER = "chore_tracker_confetti_trigger"
@@ -67,7 +73,6 @@ CONF_ENABLE_CONFETTI = "enable_confetti"
 CONF_CONFETTI_DAILY_COMPLETION = "confetti_daily_completion"
 CONF_CONFETTI_REWARD_APPROVAL = "confetti_reward_approval"
 CONF_REQUIRE_REWARD_APPROVAL = "require_reward_approval"
-CONF_AUTO_DELETE_COMPLETED_DAYS = "auto_delete_completed_days"
 
 # Default values
 DEFAULT_DAILY_TASK_POINTS = 5
@@ -78,7 +83,6 @@ DEFAULT_ENABLE_CONFETTI = True
 DEFAULT_CONFETTI_DAILY_COMPLETION = True
 DEFAULT_CONFETTI_REWARD_APPROVAL = True
 DEFAULT_REQUIRE_REWARD_APPROVAL = True
-DEFAULT_AUTO_DELETE_COMPLETED_DAYS = 30  # 0 = never
 
 
 class TaskType(StrEnum):

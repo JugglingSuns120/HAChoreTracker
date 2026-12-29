@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -35,6 +36,16 @@ from .store import ChoreTrackerStore
 _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(minutes=5)
+
+# Fields that the instances of a repeating task copy from it
+INSTANCE_FIELDS = (
+    "name",
+    "task_type",
+    "points",
+    "assigned_to_person",
+    "up_for_grabs",
+    "description",
+)
 
 
 class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -74,23 +85,36 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         today = now.date()
 
         for task_meta in self.store.get_all_task_metadata():
-            if not task_meta.recurrence:
-                continue
-
+            await self._async_restore_last_instance(task_meta)
             if self._should_create_new_instance(task_meta, today):
                 await self._create_task_instance(task_meta, today)
 
+    async def _async_restore_last_instance(self, task_meta: TaskMetadata) -> None:
+        """Find the last instance of a repeating task from before it was stored."""
+        if not task_meta.repeats or task_meta.last_instance:
+            return
+        days = [
+            day
+            for other in self.store.get_all_task_metadata()
+            if other.uid.rpartition("_")[0] == task_meta.uid
+            and (day := self._get_instance_day(other.uid))
+        ]
+        if days:
+            task_meta.last_instance = max(days)
+            await self.store.async_update_task_metadata(task_meta)
+
     def _should_create_new_instance(self, task_meta: TaskMetadata, today: date) -> bool:
         """Determine if a new instance should be created."""
-        if not task_meta.recurrence:
+        if not task_meta.recurrence or not task_meta.repeats:
             return False
 
         # Check if end date has passed
         if task_meta.recurrence.end_date and today > task_meta.recurrence.end_date:
             return False
 
-        # Check if already has incomplete instance for today
-        if self._has_incomplete_instance_today(task_meta.uid, today):
+        if task_meta.last_instance == today or self.store.get_task_metadata(
+            self._get_instance_uid(task_meta, today)
+        ):
             return False
 
         freq = task_meta.recurrence.frequency
@@ -99,7 +123,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return True
 
         if freq == RecurrenceFrequency.WEEKLY:
-            return today.weekday() == 0  # Monday
+            start = task_meta.due or task_meta.created_at.date()
+            return today.weekday() == start.weekday()
 
         if freq == RecurrenceFrequency.SPECIFIC_DAYS:
             if task_meta.recurrence.days_of_week:
@@ -107,27 +132,21 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return False
 
-    def _has_incomplete_instance_today(self, template_uid: str, today: date) -> bool:
-        """Check if there's an incomplete instance for today."""
-        person_entity_id = None
-        task_meta = self.store.get_task_metadata(template_uid)
-        if task_meta:
-            person_entity_id = task_meta.assigned_to_person
+    @staticmethod
+    def _get_instance_uid(task_meta: TaskMetadata, day: date) -> str:
+        """Get the UID of the instance of a recurring task for a day."""
+        return f"{task_meta.uid}_{day.isoformat()}"
 
-        if not person_entity_id or person_entity_id not in self._todo_items:
-            return False
-
-        # Check if any todo item for this person matches today
-        today_str = today.isoformat()
-        for item in self._todo_items[person_entity_id]:
-            if not item.uid:
-                continue
-            # Check if UID matches pattern {template_uid}_{date}
-            if item.uid.startswith(f"{template_uid}_") and today_str in item.uid:
-                if item.status != TodoItemStatus.COMPLETED:
-                    return True
-
-        return False
+    @staticmethod
+    def _get_instance_day(uid: str) -> date | None:
+        """Get the day from the UID of an instance, None for other tasks."""
+        template_uid, _, day = uid.rpartition("_")
+        if not template_uid:
+            return None
+        try:
+            return date.fromisoformat(day)
+        except ValueError:
+            return None
 
     async def _create_task_instance(self, task_meta: TaskMetadata, today: date) -> None:
         """Create a new instance of a recurring task."""
@@ -136,8 +155,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             task_meta.uid,
             today,
         )
-        # Instance UID pattern: {template_uid}_{date}
-        instance_uid = f"{task_meta.uid}_{today.isoformat()}"
+        instance_uid = self._get_instance_uid(task_meta, today)
 
         # Create task metadata for this instance
         instance_meta = TaskMetadata(
@@ -149,88 +167,169 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             assigned_to_person=task_meta.assigned_to_person,
             assigned_by_person=task_meta.assigned_by_person,
             up_for_grabs=task_meta.up_for_grabs,
+            description=task_meta.description,
         )
 
         await self.store.async_add_task_metadata(instance_meta)
+        task_meta.last_instance = today
+        await self.store.async_update_task_metadata(task_meta)
+
+    def _get_template(self, task_meta: TaskMetadata) -> TaskMetadata | None:
+        """Get the repeating task that a task is an instance of."""
+        template = self.store.get_task_metadata(task_meta.uid.rpartition("_")[0])
+        return template if template and template.repeats else None
+
+    def _is_listed(self, task_meta: TaskMetadata) -> bool:
+        """Return if a task belongs in the list of its person.
+
+        Repeating tasks are listed through their instances. A missed instance
+        makes way for the next one, and is gone when the task stops repeating.
+        """
+        if task_meta.repeats:
+            return False
+        if task_meta.completed_at or not self._get_instance_day(task_meta.uid):
+            return True
+        template = self._get_template(task_meta)
+        return template is not None and task_meta.uid == self._get_last_instance_uid(
+            template
+        )
+
+    def _get_last_instance_uid(self, template: TaskMetadata) -> str | None:
+        """Get the UID of the last instance of a repeating task."""
+        if template.last_instance is None:
+            return None
+        return self._get_instance_uid(template, template.last_instance)
+
+    def refresh_person_tasks(self, person_entity_id: str) -> None:
+        """Rebuild the todo items of a person from the stored tasks."""
+        existing_items = {
+            item.uid: item for item in self.get_person_tasks(person_entity_id)
+        }
+        self._todo_items[person_entity_id] = [
+            existing_items.get(task_meta.uid)
+            or TodoItem(
+                uid=task_meta.uid,
+                summary=task_meta.name,
+                status=(
+                    TodoItemStatus.COMPLETED
+                    if task_meta.completed_at
+                    else TodoItemStatus.NEEDS_ACTION
+                ),
+                due=task_meta.due,
+                description=task_meta.description or task_meta.generated_description,
+            )
+            for task_meta in self.store.get_person_task_metadata(person_entity_id)
+            if self._is_listed(task_meta)
+        ]
 
     # Point management
-    async def async_award_points(self, task_uid: str, person_entity_id: str) -> None:
-        """Award points for completing a task."""
+    async def async_set_task_completed(self, task_uid: str, completed: bool) -> None:
+        """Record a task being checked or unchecked and settle its points."""
         task_meta = self.store.get_task_metadata(task_uid)
         if not task_meta:
             _LOGGER.warning("Task metadata not found for %s", task_uid)
             return
 
-        # Check daily completion requirement
-        if task_meta.task_type == TaskType.DAILY_TASK:
-            if not await self._all_daily_tasks_complete(person_entity_id):
-                _LOGGER.info(
-                    "Not all daily tasks complete for %s, points not awarded yet",
-                    person_entity_id,
-                )
-                return
+        task_meta.completed_at = dt_util.now() if completed else None
+        await self.store.async_update_task_metadata(task_meta)
 
-        # Award points
+        person_entity_id = task_meta.assigned_to_person
+        if task_meta.task_type != TaskType.DAILY_TASK:
+            await self._async_settle_points(person_entity_id, [task_meta], completed)
+            return
+
+        day = self._get_task_day(task_meta)
+        if not completed:
+            # A day that is no longer complete loses the points of all its tasks
+            tasks = self._get_daily_tasks(person_entity_id, day) if day else [task_meta]
+            await self._async_settle_points(person_entity_id, tasks, False)
+            return
+
+        tasks = self._get_daily_tasks(person_entity_id, day or dt_util.now().date())
+        if not all(task.completed_at for task in tasks):
+            _LOGGER.debug(
+                "Not all daily tasks complete for %s, points not awarded yet",
+                person_entity_id,
+            )
+            return
+
+        change = await self._async_settle_points(person_entity_id, tasks, True)
+        if (
+            change > 0
+            and self.config_entry.options.get(
+                CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI
+            )
+            and self.config_entry.options.get(
+                CONF_CONFETTI_DAILY_COMPLETION, DEFAULT_CONFETTI_DAILY_COMPLETION
+            )
+        ):
+            self.hass.bus.async_fire(
+                EVENT_CONFETTI_TRIGGER,
+                {
+                    "person": person_entity_id,
+                    "type": "daily_complete",
+                    "progress": 100,
+                },
+            )
+
+    async def _async_settle_points(
+        self, person_entity_id: str, tasks: list[TaskMetadata], earned: bool
+    ) -> int:
+        """Pay out or take back the points of tasks, return the change in points."""
         profile = self.store.get_person_profile(person_entity_id)
         if not profile:
             _LOGGER.warning("Person profile not found for %s", person_entity_id)
-            return
+            return 0
 
-        profile.total_points += task_meta.points
-        task_meta.completed_at = dt_util.now()
+        previous_points = profile.total_points
+        for task_meta in tasks:
+            # What can not be taken back stays recorded, so it is not paid out twice
+            change = (
+                task_meta.points - task_meta.points_awarded
+                if earned
+                else -min(task_meta.points_awarded, profile.total_points)
+            )
+            if not change:
+                continue
+            profile.total_points += change
+            task_meta.points_awarded += change
+            await self.store.async_update_task_metadata(task_meta)
 
-        await self.store.async_update_person_profile(profile)
-        await self.store.async_update_task_metadata(task_meta)
+        total_change = profile.total_points - previous_points
+        if total_change:
+            await self.store.async_update_person_profile(profile)
+            _LOGGER.info("Changed points of %s by %d", person_entity_id, total_change)
+        return total_change
 
-        _LOGGER.info(
-            "Awarded %d points to %s for completing %s",
-            task_meta.points,
-            person_entity_id,
-            task_uid,
-        )
+    def _get_task_day(self, task_meta: TaskMetadata) -> date | None:
+        """Get the day a task is for, from its due date or recurring instance UID."""
+        return task_meta.due or self._get_instance_day(task_meta.uid)
 
-        # Check if all daily tasks are now complete for confetti
-        if task_meta.task_type == TaskType.DAILY_TASK:
-            if await self._all_daily_tasks_complete(person_entity_id):
-                # Check if confetti is enabled
-                if (
-                    self.config_entry.options.get(CONF_ENABLE_CONFETTI, DEFAULT_ENABLE_CONFETTI)
-                    and self.config_entry.options.get(
-                        CONF_CONFETTI_DAILY_COMPLETION, DEFAULT_CONFETTI_DAILY_COMPLETION
-                    )
-                ):
-                    self.hass.bus.async_fire(
-                        EVENT_CONFETTI_TRIGGER,
-                        {
-                            "person": person_entity_id,
-                            "type": "daily_complete",
-                            "progress": 100,
-                        },
-                    )
+    def _get_daily_tasks(self, person_entity_id: str, day: date) -> list[TaskMetadata]:
+        """Get daily tasks for a day, and undated ones that were completed on it."""
+        return [
+            task_meta
+            for task_meta in self.store.get_person_task_metadata(person_entity_id)
+            if task_meta.task_type == TaskType.DAILY_TASK
+            and not task_meta.repeats
+            and (
+                self._get_task_day(task_meta)
+                or (
+                    task_meta.completed_at
+                    and dt_util.as_local(task_meta.completed_at).date()
+                )
+            )
+            == day
+        ]
 
-    async def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
+    def _all_daily_tasks_complete(self, person_entity_id: str) -> bool:
         """Check if all daily tasks for today are complete."""
-        if person_entity_id not in self._todo_items:
-            return True
-
-        today = dt_util.now().date()
-        daily_tasks = []
-
-        for item in self._todo_items[person_entity_id]:
-            if not item.uid:
-                continue
-            task_meta = self.store.get_task_metadata(item.uid)
-            if not task_meta or task_meta.task_type != TaskType.DAILY_TASK:
-                continue
-
-            # Check if this task is for today
-            if self.is_task_for_today(item, today):
-                daily_tasks.append(item)
-
-        if not daily_tasks:
-            return True
-
-        return all(item.status == TodoItemStatus.COMPLETED for item in daily_tasks)
+        return all(
+            task_meta.completed_at
+            for task_meta in self._get_daily_tasks(
+                person_entity_id, dt_util.now().date()
+            )
+        )
 
     def is_task_for_today(self, item: TodoItem, today: date) -> bool:
         """Check if a task is for today."""
@@ -271,14 +370,14 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             assigned_to_person=person_entity_id,
             assigned_by_person=assigned_by,
             up_for_grabs=up_for_grabs,
+            due=item.due,
+            description=item.description,
         )
 
         await self.store.async_add_task_metadata(metadata)
 
-        # Add to todo items
-        if person_entity_id not in self._todo_items:
-            self._todo_items[person_entity_id] = []
-        self._todo_items[person_entity_id].append(item)
+        await self.async_check_recurring_tasks()
+        self.refresh_person_tasks(person_entity_id)
 
     async def async_update_task(self, item: TodoItem) -> None:
         """Update an existing task."""
@@ -290,10 +389,17 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not task_meta:
             return
 
-        # Update name if changed
-        if item.summary and item.summary != task_meta.name:
-            task_meta.name = item.summary
-            await self.store.async_update_task_metadata(task_meta)
+        description = item.description
+        if description == task_meta.generated_description:
+            description = None
+        updated_meta = replace(
+            task_meta,
+            name=item.summary or task_meta.name,
+            due=item.due,
+            description=description,
+        )
+        if updated_meta != task_meta:
+            await self.store.async_update_task_metadata(updated_meta)
 
         # Update todo item in cache
         person_id = task_meta.assigned_to_person
@@ -303,11 +409,96 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._todo_items[person_id][i] = item
                     break
 
+    async def async_edit_task(self, uid: str, changes: dict[str, Any]) -> None:
+        """Change fields of a task.
+
+        Changes to a repeating task also apply to its open instance.
+        """
+        task_meta = self.store.get_task_metadata(uid)
+        if not task_meta:
+            raise ServiceValidationError("Task not found")
+        if task_meta.completed_at:
+            raise ServiceValidationError("Completed tasks can not be changed")
+
+        updated = replace(task_meta, **changes)
+        if "recurrence" in changes:
+            if updated.recurrence and self._get_instance_day(uid):
+                raise ServiceValidationError(
+                    "This is one day of a repeating task, change that task instead"
+                )
+            if updated.recurrence and not updated.repeats:
+                raise ServiceValidationError("Select the days to repeat the task on")
+            if task_meta.repeats and not updated.repeats:
+                raise ServiceValidationError(
+                    "A repeating task can not become a one-time task, delete it instead"
+                )
+        if (
+            updated.assigned_to_person != task_meta.assigned_to_person
+            and not self.store.get_person_profile(updated.assigned_to_person)
+        ):
+            raise ServiceValidationError("Person profile not found")
+
+        edited = [(task_meta, updated)]
+        if (
+            task_meta.repeats
+            and (instance_uid := self._get_last_instance_uid(task_meta))
+            and (instance := self.store.get_task_metadata(instance_uid))
+            and not instance.completed_at
+        ):
+            instance_changes = {
+                field: getattr(updated, field)
+                for field in INSTANCE_FIELDS
+                if getattr(updated, field) != getattr(task_meta, field)
+            }
+            if task_meta.up_for_grabs and not instance.up_for_grabs:
+                # Someone claimed this instance, so it stays theirs
+                instance_changes.pop("assigned_to_person", None)
+                instance_changes.pop("up_for_grabs", None)
+            edited.append((instance, replace(instance, **instance_changes)))
+
+        for _, new in edited:
+            await self.store.async_update_task_metadata(new)
+        await self.async_check_recurring_tasks()
+
+        # Listed items are reused, so drop the outdated ones first
+        uids = {old.uid for old, _ in edited}
+        for person_id in {
+            task.assigned_to_person for versions in edited for task in versions
+        }:
+            self._todo_items[person_id] = [
+                item
+                for item in self.get_person_tasks(person_id)
+                if item.uid not in uids
+            ]
+            self.refresh_person_tasks(person_id)
+
     async def async_delete_task(self, uid: str) -> None:
-        """Delete a task."""
+        """Delete a task. Deleting a repeating task stops it."""
         task_meta = self.store.get_task_metadata(uid)
         if not task_meta:
             return
+
+        if task_meta.repeats:
+            # An open instance of today would keep the day from being completed
+            instance = self.store.get_task_metadata(
+                self._get_instance_uid(task_meta, dt_util.now().date())
+            )
+            await self.store.async_remove_task_metadata(uid)
+            if instance and not instance.completed_at:
+                await self.async_delete_task(instance.uid)
+            for person_id in self._todo_items:
+                self.refresh_person_tasks(person_id)
+            return
+
+        # Deleting the open instance of today is how a repeating task is stopped
+        template = self._get_template(task_meta)
+        if (
+            template
+            and not task_meta.completed_at
+            and task_meta.uid
+            == self._get_instance_uid(template, dt_util.now().date())
+        ):
+            await self.store.async_remove_task_metadata(template.uid)
 
         # Remove from cache
         person_id = task_meta.assigned_to_person
@@ -330,17 +521,13 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Get all tasks for a person."""
         return self._todo_items.get(person_entity_id, [])
 
-    def set_person_tasks(self, person_entity_id: str, items: list[TodoItem]) -> None:
-        """Set the todo items for a person."""
-        self._todo_items[person_entity_id] = items
-
     # Reward management
     async def async_create_reward(
         self,
         name: str,
         description: str,
         point_cost: int,
-        created_by: str,
+        created_by: str | None,
         repeatable: bool = True,
     ) -> str:
         """Create a new reward."""
@@ -355,6 +542,41 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         await self.store.async_add_reward(reward)
         return reward.uid
+
+    async def async_edit_reward(self, uid: str, changes: dict[str, Any]) -> None:
+        """Change fields of a reward. Existing claims keep their name and cost."""
+        reward = self.store.get_reward(uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+        await self._async_complete_claims(reward)
+        await self.store.async_update_reward(replace(reward, **changes))
+
+    async def async_delete_reward(self, uid: str) -> None:
+        """Delete a reward. Approved claims stay in the history."""
+        reward = self.store.get_reward(uid)
+        if not reward:
+            raise ServiceValidationError("Reward not found")
+        if any(
+            claim.reward_uid == uid for claim in self.store.get_pending_reward_claims()
+        ):
+            raise ServiceValidationError(
+                "Approve or deny the pending claims of this reward first"
+            )
+        await self._async_complete_claims(reward)
+        await self.store.async_remove_reward(uid)
+
+    async def _async_complete_claims(self, reward: Reward) -> None:
+        """Store the name and cost on claims from before these were stored."""
+        for claim in self.store.get_all_reward_claims():
+            if claim.reward_uid == reward.uid and claim.point_cost is None:
+                claim.reward_name = reward.name
+                claim.point_cost = reward.point_cost
+                await self.store.async_update_reward_claim(claim)
+
+    @staticmethod
+    def _get_claim_cost(claim: RewardClaim, reward: Reward) -> int:
+        """Get the points that were reserved for a claim."""
+        return reward.point_cost if claim.point_cost is None else claim.point_cost
 
     async def async_claim_reward(
         self,
@@ -391,6 +613,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             reward_uid=reward_uid,
             claimant_person=person_entity_id,
             claimed_at=dt_util.now(),
+            reward_name=reward.name,
+            point_cost=reward.point_cost,
         )
 
         # Update pending points
@@ -411,7 +635,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_approve_reward(
         self,
         claim_uid: str,
-        approver_person_entity_id: str,
+        approver_person_entity_id: str | None,
     ) -> None:
         """Approve a reward claim."""
         claim = self.store.get_reward_claim(claim_uid)
@@ -435,8 +659,9 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         claim.approved_at = dt_util.now()
 
         # Update points
-        profile.points_spent += reward.point_cost
-        profile.points_pending_approval -= reward.point_cost
+        point_cost = self._get_claim_cost(claim, reward)
+        profile.points_spent += point_cost
+        profile.points_pending_approval -= point_cost
 
         # Mark non-repeatable rewards as unavailable after approval
         if not reward.repeatable:
@@ -467,7 +692,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "person": claim.claimant_person,
                     "type": "reward_claimed",
                     "reward_name": reward.name,
-                    "points": reward.point_cost,
+                    "points": point_cost,
                 },
             )
 
@@ -479,7 +704,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "person": claim.claimant_person,
                 "reward_uid": reward.uid,
                 "reward_name": reward.name,
-                "points": reward.point_cost,
+                "points": point_cost,
             },
         )
 
@@ -501,7 +726,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ServiceValidationError("Person profile not found")
 
         # Release pending points
-        profile.points_pending_approval -= reward.point_cost
+        profile.points_pending_approval -= self._get_claim_cost(claim, reward)
 
         await self.store.async_update_person_profile(profile)
         await self.store.async_remove_reward_claim(claim_uid)
@@ -581,7 +806,22 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
 
     def get_task_with_metadata(self, uid: str) -> dict[str, Any] | None:
-        """Get combined task data for a specific UID."""
+        """Get combined task data for a specific UID.
+
+        The UID of a repeating task gives its most recent instance.
+        """
+        task_meta = self.store.get_task_metadata(uid)
+        if task_meta and task_meta.repeats:
+            uid = max(
+                (
+                    item.uid
+                    for items in self._todo_items.values()
+                    for item in items
+                    if item.uid and item.uid.startswith(f"{uid}_")
+                ),
+                default=uid,
+            )
+
         # Search through all person task lists
         for person_items in self._todo_items.values():
             for item in person_items:
@@ -591,6 +831,44 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         return self._combine_task_data(item, meta)
                     return None
         return None
+
+    def get_task_definitions(self) -> list[dict[str, Any]]:
+        """Get one-time tasks, and repeating tasks with their last instance."""
+        definitions = []
+        for task_meta in self.store.get_all_task_metadata():
+            if self._get_instance_day(task_meta.uid):
+                continue
+            current: TaskMetadata | None = task_meta
+            if task_meta.repeats:
+                uid = self._get_last_instance_uid(task_meta)
+                current = self.store.get_task_metadata(uid) if uid else None
+            data = task_meta.to_dict()
+            definitions.append(
+                {
+                    key: data[key]
+                    for key in (
+                        "uid",
+                        "name",
+                        "task_type",
+                        "points",
+                        "description",
+                        "due",
+                        "assigned_to_person",
+                        "assigned_by_person",
+                        "up_for_grabs",
+                        "last_instance",
+                        "created_at",
+                    )
+                }
+                | {
+                    "repeats": task_meta.repeats,
+                    "recurrence": data["recurrence"] if task_meta.repeats else None,
+                    # None when a repeating task has no instance at the moment
+                    "status": current
+                    and ("completed" if current.completed_at else "needs_action"),
+                }
+            )
+        return definitions
 
     def get_all_tasks_filtered(
         self,
@@ -727,7 +1005,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "total_points_available": total_points_available,
             },
             "pending_claims_count": pending_claims_count,
-            "all_daily_tasks_complete": await self._all_daily_tasks_complete(
+            "all_daily_tasks_complete": self._all_daily_tasks_complete(
                 person_entity_id
             ),
         }

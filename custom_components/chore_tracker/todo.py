@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -69,19 +72,34 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
             person_name = person_entity_id
 
         self._attr_name = f"{person_name} tasks and chores"
+        # The cards use this to find the tracked people and their lists
+        self._attr_extra_state_attributes = {"person_entity_id": person_entity_id}
 
     @property
     def todo_items(self) -> list[TodoItem]:
         """Return the todo items."""
         return self.coordinator.get_person_tasks(self._person_entity_id)
 
+    async def _async_require_admin(self) -> None:
+        """Raise if a user who is not an admin made the current call.
+
+        Tasks pay points, so other users can only check and uncheck them.
+        Automations have no user and are allowed, as for admin actions.
+        """
+        if self._context and self._context.user_id:
+            user = await self.hass.auth.async_get_user(self._context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=self._context, entity_id=self.entity_id)
+
     async def async_create_todo_item(self, item: TodoItem) -> None:
         """Create a todo item."""
+        await self._async_require_admin()
+
         # Create task with default values
         # Note: Extended metadata (points, recurrence) should be added via services
         await self.coordinator.async_create_task(
             person_entity_id=self._person_entity_id,
-            item=item,
+            item=replace(item, uid=str(uuid.uuid4())),
             task_type=TaskType.CHORE,  # Default to chore
             points=1,  # Default points
         )
@@ -94,19 +112,29 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
             _LOGGER.warning("Cannot update todo item without UID")
             return
 
+        old_item = next((i for i in self.todo_items if i.uid == item.uid), None)
+        if old_item is None or (
+            (item.summary, item.due, item.description or None)
+            != (old_item.summary, old_item.due, old_item.description or None)
+        ):
+            await self._async_require_admin()
+
         old_status = self.coordinator.get_task_status(item.uid)
 
         # Update the task
         await self.coordinator.async_update_task(item)
 
-        # Award points if task was completed
-        if old_status != TodoItemStatus.COMPLETED and item.status == TodoItemStatus.COMPLETED:
-            await self.coordinator.async_award_points(item.uid, self._person_entity_id)
+        if item.status != old_status:
+            await self.coordinator.async_set_task_completed(
+                item.uid, item.status == TodoItemStatus.COMPLETED
+            )
 
         await self.coordinator.async_request_refresh()
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         """Delete todo items."""
+        await self._async_require_admin()
+
         for uid in uids:
             await self.coordinator.async_delete_task(uid)
 
@@ -117,59 +145,9 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
         await super().async_added_to_hass()
 
         # Initial load of todo items
-        self._async_update_todo_items()
+        self.coordinator.refresh_person_tasks(self._person_entity_id)
 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._async_update_todo_items()
+        self.coordinator.refresh_person_tasks(self._person_entity_id)
         super()._handle_coordinator_update()
-
-    def _async_update_todo_items(self) -> None:
-        """Update todo items from task metadata."""
-        # Get all task metadata for this person
-        task_metas = self.coordinator.store.get_person_task_metadata(self._person_entity_id)
-
-        # Build todo items
-        todo_items = []
-        for task_meta in task_metas:
-            # Check if we already have this task in coordinator's cache
-            existing_tasks = self.coordinator.get_person_tasks(self._person_entity_id)
-            existing_item = None
-            for item in existing_tasks:
-                if item.uid == task_meta.uid:
-                    existing_item = item
-                    break
-
-            if not existing_item:
-                # Create new TodoItem from metadata
-                # Determine status based on completion
-                status = (
-                    TodoItemStatus.COMPLETED
-                    if task_meta.completed_at
-                    else TodoItemStatus.NEEDS_ACTION
-                )
-
-                # Build description with metadata
-                description_parts = [f"Type: {task_meta.task_type}", f"Points: {task_meta.points}"]
-
-                if task_meta.recurrence:
-                    description_parts.append(f"Recurrence: {task_meta.recurrence.frequency}")
-
-                if task_meta.assigned_by_person:
-                    description_parts.append(f"Assigned by: {task_meta.assigned_by_person}")
-
-                if task_meta.up_for_grabs:
-                    description_parts.append("Up for grabs!")
-
-                item = TodoItem(
-                    uid=task_meta.uid,
-                    summary=task_meta.name,  # Use stored name from metadata
-                    status=status,
-                    description=" | ".join(description_parts),
-                )
-                todo_items.append(item)
-            else:
-                todo_items.append(existing_item)
-
-        # Update coordinator's cache
-        self.coordinator.set_person_tasks(self._person_entity_id, todo_items)

@@ -14,12 +14,14 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_AMOUNT,
     ATTR_APPROVER,
     ATTR_ASSIGNED_BY,
+    ATTR_AVAILABLE,
     ATTR_AVAILABLE_ONLY,
     ATTR_CLAIM_UID,
     ATTR_CREATED_BY,
@@ -51,6 +53,8 @@ from .const import (
     SERVICE_CLAIM_TASK,
     SERVICE_CREATE_REWARD,
     SERVICE_CREATE_TASK,
+    SERVICE_DELETE_REWARD,
+    SERVICE_DELETE_TASK,
     SERVICE_DENY_REWARD,
     SERVICE_GET_DAILY_VIEW,
     SERVICE_GET_PERSON_SUMMARY,
@@ -59,11 +63,14 @@ from .const import (
     SERVICE_GET_TASK,
     SERVICE_GET_ALL_TASKS,
     SERVICE_GET_UP_FOR_GRABS_TASKS,
+    SERVICE_GET_TASK_DEFINITIONS,
     SERVICE_GET_WEEKLY_VIEW,
+    SERVICE_UPDATE_REWARD,
+    SERVICE_UPDATE_TASK,
     RecurrenceFrequency,
     TaskType,
 )
-from .frontend import async_register_frontend
+from .frontend import async_register_frontend, async_register_panel, async_remove_panel
 from .coordinator import ChoreTrackerCoordinator
 from .models import RecurrencePattern
 from .store import ChoreTrackerStore
@@ -74,14 +81,20 @@ PLATFORMS = [Platform.TODO, Platform.SENSOR]
 
 type ChoreTrackerConfigEntry = ConfigEntry[ChoreTrackerCoordinator]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 # Service schemas
 ASSIGN_CHORE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_TASK_TYPE, default=TaskType.CHORE.value): vol.In(
+            [e.value for e in TaskType]
+        ),
         vol.Optional(ATTR_ASSIGNED_BY): cv.entity_id,
         vol.Optional(ATTR_DUE_DATE): cv.date,
+        vol.Optional(ATTR_DESCRIPTION): cv.string,
         vol.Optional(ATTR_UP_FOR_GRABS, default=False): cv.boolean,
         vol.Optional(ATTR_RECURRENCE_FREQUENCY): vol.In(
             [e.value for e in RecurrenceFrequency]
@@ -111,11 +124,48 @@ CREATE_TASK_SCHEMA = vol.Schema(
     }
 )
 
+UPDATE_TASK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_TASK_UID): cv.string,
+        vol.Optional(ATTR_NAME): cv.string,
+        vol.Optional(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
+        vol.Optional(ATTR_DUE_DATE): vol.Any(None, cv.date),
+        vol.Optional(ATTR_DESCRIPTION): cv.string,
+        vol.Optional(ATTR_UP_FOR_GRABS): cv.boolean,
+        vol.Optional(ATTR_RECURRENCE_FREQUENCY): vol.In(
+            [e.value for e in RecurrenceFrequency]
+        ),
+        vol.Optional(ATTR_RECURRENCE_DAYS_OF_WEEK): vol.All(
+            cv.ensure_list, [vol.In(range(7))]
+        ),
+        vol.Optional(ATTR_RECURRENCE_END_DATE): cv.date,
+    }
+)
+
+DELETE_TASK_SCHEMA = vol.Schema({vol.Required(ATTR_TASK_UID): cv.string})
+
+GET_TASK_DEFINITIONS_SCHEMA = vol.Schema({})
+
+UPDATE_REWARD_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_REWARD_UID): cv.string,
+        vol.Optional(ATTR_NAME): cv.string,
+        vol.Optional(ATTR_POINT_COST): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional(ATTR_DESCRIPTION): cv.string,
+        vol.Optional(ATTR_REPEATABLE): cv.boolean,
+        vol.Optional(ATTR_AVAILABLE): cv.boolean,
+    }
+)
+
+DELETE_REWARD_SCHEMA = vol.Schema({vol.Required(ATTR_REWARD_UID): cv.string})
+
 CREATE_REWARD_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_POINT_COST): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Required(ATTR_PERSON): cv.entity_id,  # creator
+        vol.Optional(ATTR_PERSON): cv.entity_id,  # creator
         vol.Optional(ATTR_DESCRIPTION, default=""): cv.string,
         vol.Optional(ATTR_REPEATABLE, default=True): cv.boolean,
     }
@@ -131,7 +181,7 @@ CLAIM_REWARD_SCHEMA = vol.Schema(
 APPROVE_REWARD_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_CLAIM_UID): cv.string,
-        vol.Required(ATTR_APPROVER): cv.entity_id,
+        vol.Optional(ATTR_APPROVER): cv.entity_id,
     }
 )
 
@@ -256,6 +306,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreTrackerConfigEntry)
     # Forward to platforms
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    await async_register_panel(hass)
+
     # Listen for options updates
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
@@ -264,7 +316,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChoreTrackerConfigEntry)
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        async_remove_panel(hass)
+    return unloaded
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -287,6 +342,19 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError("Chore Tracker entry not found")
         return entry.runtime_data
 
+    def get_caller_person(call: ServiceCall) -> str | None:
+        """Get the person that belongs to the user who made the call."""
+        if not call.context.user_id:
+            return None
+        return next(
+            (
+                state.entity_id
+                for state in hass.states.async_all("person")
+                if state.attributes.get("user_id") == call.context.user_id
+            ),
+            None,
+        )
+
     async def async_assign_chore(call: ServiceCall) -> None:
         """Assign a chore to a person."""
         coordinator = get_coordinator()
@@ -305,12 +373,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             summary=call.data[ATTR_NAME],
             status=TodoItemStatus.NEEDS_ACTION,
             due=call.data.get(ATTR_DUE_DATE),
+            description=call.data.get(ATTR_DESCRIPTION),
         )
 
         await coordinator.async_create_task(
             person_entity_id=call.data[ATTR_PERSON],
             item=item,
-            task_type=TaskType.CHORE,
+            task_type=TaskType(call.data[ATTR_TASK_TYPE]),
             points=call.data[ATTR_POINTS],
             recurrence=recurrence,
             assigned_by=call.data.get(ATTR_ASSIGNED_BY),
@@ -349,6 +418,86 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
         await coordinator.async_request_refresh()
 
+    async def async_update_task(call: ServiceCall) -> None:
+        """Change a task."""
+        coordinator = get_coordinator()
+
+        changes = {
+            field: call.data[attr]
+            for attr, field in (
+                (ATTR_NAME, "name"),
+                (ATTR_POINTS, "points"),
+                (ATTR_PERSON, "assigned_to_person"),
+                (ATTR_DUE_DATE, "due"),
+                (ATTR_UP_FOR_GRABS, "up_for_grabs"),
+            )
+            if attr in call.data
+        }
+        if ATTR_TASK_TYPE in call.data:
+            changes["task_type"] = TaskType(call.data[ATTR_TASK_TYPE])
+        if ATTR_DESCRIPTION in call.data:
+            changes["description"] = call.data[ATTR_DESCRIPTION] or None
+        if ATTR_RECURRENCE_FREQUENCY in call.data:
+            frequency = RecurrenceFrequency(call.data[ATTR_RECURRENCE_FREQUENCY])
+            changes["recurrence"] = (
+                None
+                if frequency == RecurrenceFrequency.ONE_TIME
+                else RecurrencePattern(
+                    frequency=frequency,
+                    days_of_week=call.data.get(ATTR_RECURRENCE_DAYS_OF_WEEK),
+                    end_date=call.data.get(ATTR_RECURRENCE_END_DATE),
+                )
+            )
+        elif (
+            ATTR_RECURRENCE_DAYS_OF_WEEK in call.data
+            or ATTR_RECURRENCE_END_DATE in call.data
+        ):
+            raise ServiceValidationError(
+                "Set the recurrence frequency to change when a task repeats"
+            )
+
+        await coordinator.async_edit_task(call.data[ATTR_TASK_UID], changes)
+        await coordinator.async_request_refresh()
+
+    async def async_delete_task(call: ServiceCall) -> None:
+        """Delete a task."""
+        coordinator = get_coordinator()
+
+        task_uid = call.data[ATTR_TASK_UID]
+        if not coordinator.store.get_task_metadata(task_uid):
+            raise ServiceValidationError("Task not found")
+        await coordinator.async_delete_task(task_uid)
+        await coordinator.async_request_refresh()
+
+    async def async_get_task_definitions(call: ServiceCall) -> dict[str, Any]:
+        """Get tasks the way they are managed, without the days they repeat on."""
+        return {"tasks": get_coordinator().get_task_definitions()}
+
+    async def async_update_reward(call: ServiceCall) -> None:
+        """Change a reward."""
+        coordinator = get_coordinator()
+
+        changes = {
+            attr: call.data[attr]
+            for attr in (
+                ATTR_NAME,
+                ATTR_DESCRIPTION,
+                ATTR_POINT_COST,
+                ATTR_REPEATABLE,
+                ATTR_AVAILABLE,
+            )
+            if attr in call.data
+        }
+        await coordinator.async_edit_reward(call.data[ATTR_REWARD_UID], changes)
+        await coordinator.async_request_refresh()
+
+    async def async_delete_reward(call: ServiceCall) -> None:
+        """Delete a reward."""
+        coordinator = get_coordinator()
+
+        await coordinator.async_delete_reward(call.data[ATTR_REWARD_UID])
+        await coordinator.async_request_refresh()
+
     async def async_create_reward(call: ServiceCall) -> None:
         """Create a reward."""
         coordinator = get_coordinator()
@@ -357,7 +506,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             name=call.data[ATTR_NAME],
             description=call.data[ATTR_DESCRIPTION],
             point_cost=call.data[ATTR_POINT_COST],
-            created_by=call.data[ATTR_PERSON],
+            created_by=call.data.get(ATTR_PERSON) or get_caller_person(call),
             repeatable=call.data[ATTR_REPEATABLE],
         )
 
@@ -380,7 +529,9 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
         await coordinator.async_approve_reward(
             claim_uid=call.data[ATTR_CLAIM_UID],
-            approver_person_entity_id=call.data[ATTR_APPROVER],
+            approver_person_entity_id=(
+                call.data.get(ATTR_APPROVER) or get_caller_person(call)
+            ),
         )
 
         await coordinator.async_request_refresh()
@@ -572,8 +723,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 {
                     "uid": claim.uid,
                     "reward_uid": claim.reward_uid,
-                    "reward_name": reward.name if reward else "Unknown",
-                    "point_cost": reward.point_cost if reward else 0,
+                    "reward_name": claim.reward_name
+                    or (reward.name if reward else "Unknown"),
+                    "point_cost": (
+                        claim.point_cost
+                        if claim.point_cost is not None
+                        else reward.point_cost if reward else 0
+                    ),
                     "claimant_person": claim.claimant_person,
                     "claimed_at": claim.claimed_at.isoformat(),
                     "approved": claim.approved,
@@ -618,26 +774,49 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
         await coordinator.async_request_refresh()
 
-    hass.services.async_register(
-        DOMAIN, SERVICE_ASSIGN_CHORE, async_assign_chore, schema=ASSIGN_CHORE_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_ASSIGN_CHORE, async_assign_chore, schema=ASSIGN_CHORE_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_CREATE_TASK, async_create_task, schema=CREATE_TASK_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_CREATE_TASK, async_create_task, schema=CREATE_TASK_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_CREATE_REWARD, async_create_reward, schema=CREATE_REWARD_SCHEMA
+    for service, handler, schema in (
+        (SERVICE_UPDATE_TASK, async_update_task, UPDATE_TASK_SCHEMA),
+        (SERVICE_DELETE_TASK, async_delete_task, DELETE_TASK_SCHEMA),
+        (SERVICE_UPDATE_REWARD, async_update_reward, UPDATE_REWARD_SCHEMA),
+        (SERVICE_DELETE_REWARD, async_delete_reward, DELETE_REWARD_SCHEMA),
+    ):
+        async_register_admin_service(hass, DOMAIN, service, handler, schema=schema)
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_TASK_DEFINITIONS,
+        async_get_task_definitions,
+        schema=GET_TASK_DEFINITIONS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_CREATE_REWARD,
+        async_create_reward,
+        schema=CREATE_REWARD_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_CLAIM_REWARD, async_claim_reward, schema=CLAIM_REWARD_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_APPROVE_REWARD, async_approve_reward, schema=APPROVE_REWARD_SCHEMA
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_APPROVE_REWARD,
+        async_approve_reward,
+        schema=APPROVE_REWARD_SCHEMA,
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_DENY_REWARD, async_deny_reward, schema=DENY_REWARD_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_DENY_REWARD, async_deny_reward, schema=DENY_REWARD_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_ADJUST_POINTS, async_adjust_points, schema=ADJUST_POINTS_SCHEMA
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_ADJUST_POINTS, async_adjust_points, schema=ADJUST_POINTS_SCHEMA
     )
     hass.services.async_register(
         DOMAIN,
