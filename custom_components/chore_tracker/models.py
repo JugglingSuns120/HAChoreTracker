@@ -43,7 +43,7 @@ class TaskMetadata:
     task_type: TaskType
     points: int
     recurrence: RecurrencePattern | None
-    assigned_to_person: str
+    assigned_to_person: str | None  # None while the task is up for grabs
     assigned_by_person: str | None = None
     up_for_grabs: bool = False
     created_at: datetime = field(default_factory=dt_util.now)

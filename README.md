@@ -10,7 +10,7 @@ A Home Assistant custom integration for family task and chore management with a 
 - Track completion with a points-based reward system
 - Support for recurring tasks (daily, weekly, specific days)
 - Reward system with claim and approval workflow
-- "Up for grabs" tasks that any family member can claim
+- "Up for grabs" tasks that belong to nobody until a family member claims them
 - Custom Lovelace cards for task management
 - Sidebar page where admins manage tasks, rewards, claims and points
 - Todo list integration for each tracked person
@@ -83,7 +83,7 @@ Admins get a **Chore Tracker** page in the sidebar to add, edit and delete tasks
 
 This integration includes custom Lovelace cards:
 - `chore-tracker-card` - Main dashboard card
-- `chore-tracker-task-list-card` - Task list view
+- `chore-tracker-task-list-card` - A person's tasks grouped by type, and the up-for-grabs tasks they can claim
 - `chore-tracker-assign-card` - Task assignment interface
 - `chore-tracker-reward-claim-card` - Reward claiming interface
 - `chore-tracker-reward-approval-card` - Reward approval interface

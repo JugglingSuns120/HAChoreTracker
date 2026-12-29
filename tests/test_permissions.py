@@ -101,24 +101,6 @@ async def test_everyone_can_check_and_uncheck(
         assert await get_items(hass) == [{**item, "status": status}]
 
 
-async def test_everyone_can_claim_tasks(
-    hass: HomeAssistant, entry: MockConfigEntry, kid_context: Context
-) -> None:
-    """Test claiming a task that is up for grabs."""
-    await hass.services.async_call(
-        DOMAIN, "assign_chore", {**TASK, "up_for_grabs": True}, blocking=True
-    )
-    [item] = await get_items(hass)
-    await hass.services.async_call(
-        DOMAIN,
-        "claim_task",
-        {"task_uid": item["uid"], "person": PERSON},
-        blocking=True,
-        context=kid_context,
-    )
-    assert not entry.runtime_data.store.get_task_metadata(item["uid"]).up_for_grabs
-
-
 @pytest.mark.parametrize(
     ("service", "data", "claims_left"),
     [

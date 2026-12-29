@@ -11,6 +11,7 @@
  *     - chore
  *   show_points: true                # Optional: show points badge (default: true)
  *   show_due_date: true              # Optional: show due date badge (default: true)
+ *   show_up_for_grabs: true          # Optional: list tasks to claim for the person (default: true)
  *   compact: false                   # Optional: compact mode (default: false)
  */
 
@@ -24,6 +25,12 @@ const TASK_TYPE_COLORS = {
   daily_task: "#4caf50",
   chore: "#2196f3",
   reward_goal: "#ff9800",
+};
+
+const TASK_TYPE_GROUPS = {
+  daily_task: "Daily tasks",
+  chore: "Chores",
+  reward_goal: "Reward goals",
 };
 
 // Register card in picker
@@ -41,6 +48,7 @@ class ChoreTrackerTaskListCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._tasks = [];
+    this._upForGrabs = [];
     this._loading = false;
     this._error = null;
     this._config = {};
@@ -82,8 +90,8 @@ class ChoreTrackerTaskListCard extends HTMLElement {
     // Check state value (number of items)
     if (oldState.state !== newState.state) return true;
 
-    // Check last_changed attribute
-    if (oldState.last_changed !== newState.last_changed) return true;
+    // Attributes change along with the tasks that are up for grabs
+    if (oldState.last_updated !== newState.last_updated) return true;
 
     return false;
   }
@@ -96,6 +104,7 @@ class ChoreTrackerTaskListCard extends HTMLElement {
       show_completed: false,
       show_points: true,
       show_due_date: true,
+      show_up_for_grabs: true,
       compact: false,
       ...config,
     };
@@ -148,42 +157,15 @@ class ChoreTrackerTaskListCard extends HTMLElement {
         serviceData.status = "needs_action";
       }
 
-      const response = await this._hass.callService(
-        "chore_tracker",
-        "get_all_tasks",
-        serviceData,
-        undefined,
-        false,
-        true
-      );
+      const [tasks, upForGrabs] = await Promise.all([
+        this._getTasks("get_all_tasks", serviceData),
+        this._config.show_up_for_grabs
+          ? this._getTasks("get_up_for_grabs_tasks", {})
+          : [],
+      ]);
 
-      let tasks = response?.response?.tasks || [];
-
-      // Filter by task types if specified
-      if (this._config.task_types && this._config.task_types.length > 0) {
-        tasks = tasks.filter((task) =>
-          this._config.task_types.includes(task.task_type)
-        );
-      }
-
-      // Sort tasks: incomplete first, then by due date, then by name
-      tasks.sort((a, b) => {
-        // Completed tasks go to bottom
-        if (a.status === "completed" && b.status !== "completed") return 1;
-        if (a.status !== "completed" && b.status === "completed") return -1;
-
-        // Sort by due date (earliest first, null dates last)
-        if (a.due && b.due) {
-          return new Date(a.due) - new Date(b.due);
-        }
-        if (a.due && !b.due) return -1;
-        if (!a.due && b.due) return 1;
-
-        // Sort by name
-        return (a.summary || "").localeCompare(b.summary || "");
-      });
-
-      this._tasks = tasks;
+      this._tasks = this._sortTasks(tasks);
+      this._upForGrabs = this._sortTasks(upForGrabs);
       this._loading = false;
       this._render();
     } catch (err) {
@@ -192,6 +174,53 @@ class ChoreTrackerTaskListCard extends HTMLElement {
       this._loading = false;
       this._render();
     }
+  }
+
+  async _getTasks(service, data) {
+    const response = await this._hass.callService(
+      "chore_tracker",
+      service,
+      data,
+      undefined,
+      false,
+      true
+    );
+    const tasks = response?.response?.tasks || [];
+    const types = this._config.task_types;
+    return types?.length ? tasks.filter((task) => types.includes(task.task_type)) : tasks;
+  }
+
+  _sortTasks(tasks) {
+    // Sort tasks: incomplete first, then by due date, then by name
+    return tasks.sort((a, b) => {
+      // Completed tasks go to bottom
+      if (a.status === "completed" && b.status !== "completed") return 1;
+      if (a.status !== "completed" && b.status === "completed") return -1;
+
+      // Sort by due date (earliest first, null dates last)
+      if (a.due && b.due) {
+        return new Date(a.due) - new Date(b.due);
+      }
+      if (a.due && !b.due) return -1;
+      if (!a.due && b.due) return 1;
+
+      // Sort by name
+      return (a.summary || "").localeCompare(b.summary || "");
+    });
+  }
+
+  async _handleClaim(task, button) {
+    button.disabled = true;
+    try {
+      await this._hass.callService("chore_tracker", "claim_task", {
+        task_uid: task.uid,
+        person: this._config.person,
+      });
+    } catch (err) {
+      console.error("Failed to claim task:", err);
+      this._showToast("Failed to claim task: " + err.message);
+    }
+    await this._fetchTasks();
   }
 
   async _handleComplete(task) {
@@ -344,6 +373,25 @@ class ChoreTrackerTaskListCard extends HTMLElement {
       }
       .task-list {
         padding: 0 8px 8px;
+      }
+      .group-title {
+        padding: 8px 8px 4px;
+        font-size: 0.9em;
+        font-weight: 500;
+        color: var(--secondary-text-color);
+      }
+      .claim-btn {
+        border: none;
+        border-radius: 8px;
+        padding: 8px 12px;
+        background: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .claim-btn:disabled {
+        opacity: 0.5;
       }
       .task-item {
         display: flex;
@@ -512,7 +560,7 @@ class ChoreTrackerTaskListCard extends HTMLElement {
 
     let content;
 
-    if (this._loading && this._tasks.length === 0) {
+    if (this._loading && !this._tasks.length && !this._upForGrabs.length) {
       content = `
         <div class="loading">
           <div class="spinner"></div>
@@ -529,15 +577,15 @@ class ChoreTrackerTaskListCard extends HTMLElement {
         </div>
       `;
     } else {
-      const taskItems = this._tasks
-        .map((task) => this._renderTaskItem(task))
+      content = Object.entries(TASK_TYPE_GROUPS)
+        .map(([type, label]) =>
+          this._renderGroup(label, this._tasks.filter((task) => task.task_type === type))
+        )
         .join("");
+    }
 
-      content = `
-        <div class="task-list">
-          ${taskItems}
-        </div>
-      `;
+    if (!this._error) {
+      content += this._renderGroup("Up for grabs", this._upForGrabs);
     }
 
     const incompleteCount = this._tasks.filter(
@@ -576,6 +624,21 @@ class ChoreTrackerTaskListCard extends HTMLElement {
         });
       }
     });
+
+    this._upForGrabs.forEach((task) => {
+      const button = this.shadowRoot.getElementById(`claim-${task.uid}`);
+      button?.addEventListener("click", () => this._handleClaim(task, button));
+    });
+  }
+
+  _renderGroup(label, tasks) {
+    if (!tasks.length) return "";
+    return `
+      <div class="task-list">
+        <div class="group-title">${label}</div>
+        ${tasks.map((task) => this._renderTaskItem(task)).join("")}
+      </div>
+    `;
   }
 
   _renderTaskItem(task) {
@@ -584,6 +647,15 @@ class ChoreTrackerTaskListCard extends HTMLElement {
     const typeColor = TASK_TYPE_COLORS[task.task_type] || "var(--primary-color)";
 
     let metaBadges = "";
+
+    if (task.up_for_grabs) {
+      metaBadges += `
+        <span class="badge type-badge">
+          <ha-icon icon="${TASK_TYPE_ICONS[task.task_type]}"></ha-icon>
+          ${TASK_TYPE_GROUPS[task.task_type]}
+        </span>
+      `;
+    }
 
     if (this._config.show_points && task.points) {
       metaBadges += `
@@ -606,13 +678,18 @@ class ChoreTrackerTaskListCard extends HTMLElement {
     return `
       <div class="task-item ${isCompleted ? "completed" : ""}" data-uid="${this._escapeHtml(task.uid)}">
         <div class="type-indicator" style="background: ${typeColor}"></div>
-        <div class="checkbox" id="checkbox-${this._escapeHtml(task.uid)}">
-          <ha-icon icon="mdi:check"></ha-icon>
-        </div>
+        ${task.up_for_grabs ? "" : `
+          <div class="checkbox" id="checkbox-${this._escapeHtml(task.uid)}">
+            <ha-icon icon="mdi:check"></ha-icon>
+          </div>
+        `}
         <div class="task-content">
           <div class="task-name">${this._escapeHtml(task.summary)}</div>
           ${metaBadges ? `<div class="task-meta">${metaBadges}</div>` : ""}
         </div>
+        ${task.up_for_grabs ? `
+          <button class="claim-btn" id="claim-${this._escapeHtml(task.uid)}">Claim</button>
+        ` : ""}
       </div>
     `;
   }
@@ -626,7 +703,7 @@ class ChoreTrackerTaskListCard extends HTMLElement {
 
   getCardSize() {
     // Base size + number of tasks
-    return 1 + Math.min(this._tasks.length, 5);
+    return 1 + Math.min(this._tasks.length + this._upForGrabs.length, 5);
   }
 
   static getConfigElement() {
@@ -790,6 +867,12 @@ class ChoreTrackerTaskListCardEditor extends HTMLElement {
       </div>
       <div class="form-row">
         <div class="checkbox-row">
+          <input type="checkbox" id="show_up_for_grabs" ${this._config.show_up_for_grabs !== false ? "checked" : ""} />
+          <label for="show_up_for_grabs">Show tasks that are up for grabs</label>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="checkbox-row">
           <input type="checkbox" id="compact" ${this._config.compact ? "checked" : ""} />
           <label for="compact">Compact mode</label>
         </div>
@@ -821,6 +904,12 @@ class ChoreTrackerTaskListCardEditor extends HTMLElement {
       .getElementById("show_due_date")
       .addEventListener("change", (e) => {
         this._updateConfig("show_due_date", e.target.checked);
+      });
+
+    this.shadowRoot
+      .getElementById("show_up_for_grabs")
+      .addEventListener("change", (e) => {
+        this._updateConfig("show_up_for_grabs", e.target.checked);
       });
 
     this.shadowRoot.getElementById("compact").addEventListener("change", (e) => {
