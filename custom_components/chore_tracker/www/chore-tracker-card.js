@@ -422,11 +422,12 @@ class ChoreTrackerCard extends HTMLElement {
               <ha-icon icon="mdi:hand-back-right"></ha-icon>
               Claim
             </button>
-          ` : ""}
-          <button class="action-btn complete-btn" id="complete-btn">
-            <ha-icon icon="mdi:check"></ha-icon>
-            Complete
-          </button>
+          ` : `
+            <button class="action-btn complete-btn" id="complete-btn">
+              <ha-icon icon="mdi:check"></ha-icon>
+              Complete
+            </button>
+          `}
         `;
       }
 

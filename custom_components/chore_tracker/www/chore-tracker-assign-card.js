@@ -19,6 +19,9 @@ const TASK_TYPES = {
   reward_goal: "Reward Goal",
 };
 
+// Value of the person select for tasks that anyone can claim
+const UP_FOR_GRABS = "up_for_grabs";
+
 // Each tracked person has a to-do list that names them in an attribute
 function getTrackedPersons(hass) {
   return Object.values(hass?.states || {})
@@ -348,6 +351,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
                 <option value="">
                   ${this._persons.length ? "Select a person..." : "No tracked people, add them in the Chore Tracker settings"}
                 </option>
+                <option value="${UP_FOR_GRABS}">N/A (up for grabs)</option>
                 ${personOptions}
               </select>
             </div>
@@ -367,10 +371,6 @@ class ChoreTrackerAssignCard extends HTMLElement {
             <div class="form-row">
               <label for="due_date">Due Date</label>
               <input type="date" id="due_date" />
-            </div>
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="up_for_grabs" />
-              <label for="up_for_grabs">Up for Grabs (anyone can claim)</label>
             </div>
           </div>
 
@@ -517,7 +517,7 @@ class ChoreTrackerAssignCard extends HTMLElement {
     // Required: person
     const person = this.shadowRoot.getElementById("person").value;
     if (!person) {
-      errors.push({ field: "person-row", message: "Please select a person" });
+      errors.push({ field: "person-row", message: "Please select a person, or N/A if anyone can claim it" });
     }
 
     // Conditional: days required for specific_days frequency
@@ -562,8 +562,14 @@ class ChoreTrackerAssignCard extends HTMLElement {
       task_type: this.shadowRoot.getElementById("task_type").value,
       name: this.shadowRoot.getElementById("name").value.trim(),
       points: parseInt(this.shadowRoot.getElementById("points").value, 10),
-      person: this.shadowRoot.getElementById("person").value,
     };
+
+    const person = this.shadowRoot.getElementById("person").value;
+    if (person === UP_FOR_GRABS) {
+      serviceData.up_for_grabs = true;
+    } else {
+      serviceData.person = person;
+    }
 
     // Optional: assigned_by
     const assignedBy = this.shadowRoot.getElementById("assigned_by")?.value;
@@ -575,12 +581,6 @@ class ChoreTrackerAssignCard extends HTMLElement {
     const dueDate = this.shadowRoot.getElementById("due_date").value;
     if (dueDate) {
       serviceData.due_date = dueDate;
-    }
-
-    // Optional: up_for_grabs
-    const upForGrabs = this.shadowRoot.getElementById("up_for_grabs").checked;
-    if (upForGrabs) {
-      serviceData.up_for_grabs = true;
     }
 
     // Recurrence options
@@ -640,9 +640,6 @@ class ChoreTrackerAssignCard extends HTMLElement {
     if (assignedBy) {
       assignedBy.value = "";
     }
-
-    // Reset checkbox
-    this.shadowRoot.getElementById("up_for_grabs").checked = false;
 
     // Reset recurrence
     const frequencySelect = this.shadowRoot.getElementById("recurrence_frequency");

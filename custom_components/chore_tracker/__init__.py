@@ -88,7 +88,7 @@ ASSIGN_CHORE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_PERSON): vol.Any(None, cv.entity_id),
         vol.Optional(ATTR_TASK_TYPE, default=TaskType.CHORE.value): vol.In(
             [e.value for e in TaskType]
         ),
@@ -110,7 +110,7 @@ CREATE_TASK_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_NAME): cv.string,
         vol.Required(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Required(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_PERSON): vol.Any(None, cv.entity_id),
         vol.Required(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
         vol.Optional(ATTR_DUE_DATE): cv.date,
         vol.Optional(ATTR_DESCRIPTION): cv.string,
@@ -129,7 +129,7 @@ UPDATE_TASK_SCHEMA = vol.Schema(
         vol.Required(ATTR_TASK_UID): cv.string,
         vol.Optional(ATTR_NAME): cv.string,
         vol.Optional(ATTR_POINTS): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Optional(ATTR_PERSON): cv.entity_id,
+        vol.Optional(ATTR_PERSON): vol.Any(None, cv.entity_id),
         vol.Optional(ATTR_TASK_TYPE): vol.In([e.value for e in TaskType]),
         vol.Optional(ATTR_DUE_DATE): vol.Any(None, cv.date),
         vol.Optional(ATTR_DESCRIPTION): cv.string,
@@ -356,7 +356,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         )
 
     async def async_assign_chore(call: ServiceCall) -> None:
-        """Assign a chore to a person."""
+        """Assign a chore to a person, or put it up for grabs."""
         coordinator = get_coordinator()
 
         recurrence = None
@@ -377,7 +377,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         )
 
         await coordinator.async_create_task(
-            person_entity_id=call.data[ATTR_PERSON],
+            person_entity_id=call.data.get(ATTR_PERSON),
             item=item,
             task_type=TaskType(call.data[ATTR_TASK_TYPE]),
             points=call.data[ATTR_POINTS],
@@ -409,7 +409,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         )
 
         await coordinator.async_create_task(
-            person_entity_id=call.data[ATTR_PERSON],
+            person_entity_id=call.data.get(ATTR_PERSON),
             item=item,
             task_type=TaskType(call.data[ATTR_TASK_TYPE]),
             points=call.data[ATTR_POINTS],

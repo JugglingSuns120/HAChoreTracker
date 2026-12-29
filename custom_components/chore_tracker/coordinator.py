@@ -71,11 +71,14 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.store = store
         self.config_entry = config_entry
-        self._todo_items: dict[str, list[TodoItem]] = {}  # person_entity_id -> todo items
+        # Todo items by person, tasks that are up for grabs are under None
+        self._todo_items: dict[str | None, list[TodoItem]] = {}
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data and check recurring tasks."""
         await self.async_check_recurring_tasks()
+        # The to-do lists refresh the tasks of their person
+        self.refresh_person_tasks(None)
         return self.store.get_all_data()
 
     # Recurring task management
@@ -200,8 +203,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         return self._get_instance_uid(template, template.last_instance)
 
-    def refresh_person_tasks(self, person_entity_id: str) -> None:
-        """Rebuild the todo items of a person from the stored tasks."""
+    def refresh_person_tasks(self, person_entity_id: str | None) -> None:
+        """Rebuild the todo items of a person, or of unassigned tasks for None."""
         existing_items = {
             item.uid: item for item in self.get_person_tasks(person_entity_id)
         }
@@ -348,7 +351,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # Task CRUD operations
     async def async_create_task(
         self,
-        person_entity_id: str,
+        person_entity_id: str | None,
         item: TodoItem,
         task_type: TaskType,
         points: int,
@@ -356,10 +359,13 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         assigned_by: str | None = None,
         up_for_grabs: bool = False,
     ) -> None:
-        """Create a new task."""
+        """Create a new task. Tasks without a person are up for grabs."""
         if not item.uid:
             _LOGGER.warning("Cannot create task without UID")
             return
+
+        if up_for_grabs:
+            person_entity_id = None
 
         metadata = TaskMetadata(
             uid=item.uid,
@@ -369,7 +375,7 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             recurrence=recurrence,
             assigned_to_person=person_entity_id,
             assigned_by_person=assigned_by,
-            up_for_grabs=up_for_grabs,
+            up_for_grabs=person_entity_id is None,
             due=item.due,
             description=item.description,
         )
@@ -420,6 +426,16 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if task_meta.completed_at:
             raise ServiceValidationError("Completed tasks can not be changed")
 
+        if changes.get("up_for_grabs"):
+            changes = {**changes, "assigned_to_person": None}
+        elif "assigned_to_person" in changes:
+            changes = {
+                **changes,
+                "up_for_grabs": changes["assigned_to_person"] is None,
+            }
+        elif "up_for_grabs" in changes and task_meta.up_for_grabs:
+            raise ServiceValidationError("Select the person to assign the task to")
+
         updated = replace(task_meta, **changes)
         if "recurrence" in changes:
             if updated.recurrence and self._get_instance_day(uid):
@@ -433,7 +449,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "A repeating task can not become a one-time task, delete it instead"
                 )
         if (
-            updated.assigned_to_person != task_meta.assigned_to_person
+            updated.assigned_to_person
+            and updated.assigned_to_person != task_meta.assigned_to_person
             and not self.store.get_person_profile(updated.assigned_to_person)
         ):
             raise ServiceValidationError("Person profile not found")
@@ -517,8 +534,8 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     return item.status
         return None
 
-    def get_person_tasks(self, person_entity_id: str) -> list[TodoItem]:
-        """Get all tasks for a person."""
+    def get_person_tasks(self, person_entity_id: str | None) -> list[TodoItem]:
+        """Get all tasks for a person, or unassigned tasks for None."""
         return self._todo_items.get(person_entity_id, [])
 
     # Reward management
@@ -866,6 +883,12 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # None when a repeating task has no instance at the moment
                     "status": current
                     and ("completed" if current.completed_at else "needs_action"),
+                    # Who has the last instance of a task that is up for grabs
+                    "claimed_by": (
+                        current.assigned_to_person
+                        if current and task_meta.up_for_grabs
+                        else None
+                    ),
                 }
             )
         return definitions
@@ -926,30 +949,20 @@ class ChoreTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not task_meta.up_for_grabs:
             raise ServiceValidationError("Task is not up for grabs")
 
-        old_person = task_meta.assigned_to_person
+        if not self._is_listed(task_meta):
+            raise ServiceValidationError("This task can not be claimed at the moment")
 
-        # Update task metadata
+        if not self.store.get_person_profile(person_entity_id):
+            raise ServiceValidationError("Person profile not found")
+
         task_meta.assigned_to_person = person_entity_id
         task_meta.up_for_grabs = False  # No longer claimable after being claimed
 
         await self.store.async_update_task_metadata(task_meta)
+        self.refresh_person_tasks(None)
+        self.refresh_person_tasks(person_entity_id)
 
-        # Move todo item from old person's list to new person's list
-        if old_person in self._todo_items:
-            for item in self._todo_items[old_person]:
-                if item.uid == task_uid:
-                    self._todo_items[old_person].remove(item)
-                    if person_entity_id not in self._todo_items:
-                        self._todo_items[person_entity_id] = []
-                    self._todo_items[person_entity_id].append(item)
-                    break
-
-        _LOGGER.info(
-            "Task %s claimed by %s (was assigned to %s)",
-            task_uid,
-            person_entity_id,
-            old_person,
-        )
+        _LOGGER.info("Task %s claimed by %s", task_uid, person_entity_id)
 
     async def get_person_statistics(self, person_entity_id: str) -> dict[str, Any]:
         """Get comprehensive statistics for a person."""

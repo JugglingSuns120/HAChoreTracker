@@ -42,9 +42,19 @@ class ChoreTrackerStore:
         async with self._lock:
             if (data := await self._store.async_load()) is not None:
                 self._data = data
+                self._unassign_up_for_grabs_tasks()
                 _LOGGER.debug("Loaded chore tracker data from storage")
             else:
                 _LOGGER.debug("No existing data found, starting with empty storage")
+
+    def _unassign_up_for_grabs_tasks(self) -> None:
+        """Update up-for-grabs tasks from when these still had a person."""
+        for data in self._data["task_metadata"].values():
+            if data.get("up_for_grabs") and data.get("assigned_to_person"):
+                if data.get("completed_at"):
+                    data["up_for_grabs"] = False
+                else:
+                    data["assigned_to_person"] = None
 
     async def async_save(self) -> None:
         """Save data to storage."""
@@ -98,8 +108,10 @@ class ChoreTrackerStore:
             for data in self._data["task_metadata"].values()
         ]
 
-    def get_person_task_metadata(self, person_entity_id: str) -> list[TaskMetadata]:
-        """Get all task metadata for a specific person."""
+    def get_person_task_metadata(
+        self, person_entity_id: str | None
+    ) -> list[TaskMetadata]:
+        """Get all task metadata for a person, or of unassigned tasks for None."""
         return [
             TaskMetadata.from_dict(data)
             for data in self._data["task_metadata"].values()

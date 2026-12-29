@@ -3,6 +3,9 @@
  * claims and points.
  */
 
+// Value of the person selects for tasks without a person
+const UP_FOR_GRABS = "up_for_grabs";
+const TYPE_GROUPS = { daily_task: "Daily tasks", chore: "Chores", reward_goal: "Reward goals" };
 const TYPES = { daily_task: "Daily task", chore: "Chore", reward_goal: "Reward goal" };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = { tasks: "Tasks", rewards: "Rewards", claims: "Claims", points: "Points" };
@@ -52,6 +55,7 @@ const STYLES = `
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
   .bar .grow { flex: 1; }
   h2 { font-size: 1.1em; font-weight: 500; margin: 24px 0 8px; }
+  h3 { font-size: 0.9em; font-weight: 500; margin: 12px 0 8px; color: var(--secondary-text-color); }
   .list {
     background: var(--card-background-color);
     border: 1px solid var(--divider-color);
@@ -296,7 +300,7 @@ class ChoreTrackerPanel extends HTMLElement {
     const ids = [
       ...new Set([
         ...people.map((person) => person.id),
-        ...this._data.tasks.map((task) => task.assigned_to_person),
+        ...this._data.tasks.map((task) => task.assigned_to_person).filter(Boolean),
       ]),
     ];
     const filter = h(
@@ -309,6 +313,7 @@ class ChoreTrackerPanel extends HTMLElement {
         },
       },
       h("option", { value: "" }, "Everyone"),
+      h("option", { value: UP_FOR_GRABS }, "Up for grabs"),
       ids.map((id) => h("option", { value: id }, this._personName(id)))
     );
     filter.value = this._person;
@@ -332,19 +337,27 @@ class ChoreTrackerPanel extends HTMLElement {
       h("div", { class: "grow" }),
       this._button("Add task", () => this._editTask(), "primary")
     );
-    const sections = ids
+    const sections = [UP_FOR_GRABS, ...ids]
       .filter((id) => !this._person || id === this._person)
       .flatMap((id) => {
         const tasks = this._data.tasks
-          .filter((task) => task.assigned_to_person === id)
+          .filter((task) => (task.assigned_to_person || UP_FOR_GRABS) === id)
           .filter((task) => task.repeats || this._showCompleted || task.status !== "completed")
           .sort((a, b) => b.repeats - a.repeats || a.name.localeCompare(b.name));
         return [
-          h("h2", {}, this._personName(id)),
-          this._list(tasks.map((task) => this._renderTask(task)), "No tasks"),
+          h("h2", {}, id === UP_FOR_GRABS ? "Up for grabs" : this._personName(id)),
+          ...(tasks.length ? this._renderTaskGroups(tasks) : [this._list([], "No tasks")]),
         ];
       });
     return [bar, ...sections];
+  }
+
+  _renderTaskGroups(tasks) {
+    return Object.entries(TYPE_GROUPS).flatMap(([type, label]) => {
+      const group = tasks.filter((task) => task.task_type === type);
+      if (!group.length) return [];
+      return [h("h3", {}, label), this._list(group.map((task) => this._renderTask(task)))];
+    });
   }
 
   _renderTask(task) {
@@ -355,10 +368,9 @@ class ChoreTrackerPanel extends HTMLElement {
       value: `${task.points} pts`,
       details: [
         [
-          TYPES[task.task_type],
           this._describeSchedule(task),
           this._describeStatus(task),
-          task.up_for_grabs ? "Up for grabs" : null,
+          task.claimed_by ? `Claimed by ${this._personName(task.claimed_by)}` : null,
         ].filter(Boolean).join(" · "),
         task.description,
       ],
@@ -401,6 +413,8 @@ class ChoreTrackerPanel extends HTMLElement {
     if (assigned && !people.some(([id]) => id === assigned)) {
       people.push([assigned, this._personName(assigned)]);
     }
+    people.unshift([UP_FOR_GRABS, "N/A (up for grabs)"]);
+    const person = task ? assigned || UP_FOR_GRABS : this._person || people[1]?.[0];
     const frequencies = [
       ["daily", "Every day"],
       ["weekly", "Every week"],
@@ -412,14 +426,13 @@ class ChoreTrackerPanel extends HTMLElement {
     const recurrence = task?.recurrence;
     const inputs = {
       name: h("input", { required: true, value: task?.name || "" }),
-      person: this._select(people, assigned || this._person || people[0]?.[0]),
+      person: this._select(people, person),
       task_type: this._select(Object.entries(TYPES), task?.task_type || "chore"),
       points: h("input", { type: "number", min: 1, required: true, value: task?.points ?? 10 }),
       description: h("textarea", { rows: 2, value: task?.description || "" }),
       frequency: this._select(frequencies, recurrence?.frequency || frequencies[0][0]),
       due: h("input", { type: "date", value: task?.due || "" }),
       end: h("input", { type: "date", value: recurrence?.end_date || "" }),
-      up_for_grabs: h("input", { type: "checkbox", checked: task?.up_for_grabs || false }),
     };
     const days = DAYS.map((_, day) =>
       h("input", { type: "checkbox", checked: recurrence?.days_of_week?.includes(day) || false })
@@ -456,20 +469,17 @@ class ChoreTrackerPanel extends HTMLElement {
         daysField,
         dueField,
         endField,
-        this._check("Up for grabs, anyone can claim it", inputs.up_for_grabs),
       ],
       submit: async () => {
         const frequency = inputs.frequency.value;
         const data = {
           name: inputs.name.value.trim(),
-          person: inputs.person.value,
+          person: inputs.person.value === UP_FOR_GRABS ? null : inputs.person.value,
           task_type: inputs.task_type.value,
           points: Number(inputs.points.value),
           description: inputs.description.value.trim(),
-          up_for_grabs: inputs.up_for_grabs.checked,
           recurrence_frequency: frequency,
         };
-        if (!data.person) throw new Error("Select a person");
         if (frequency === "specific_days") {
           data.recurrence_days_of_week = days.flatMap((input, day) => (input.checked ? [day] : []));
           if (!data.recurrence_days_of_week.length) throw new Error("Select at least one day");

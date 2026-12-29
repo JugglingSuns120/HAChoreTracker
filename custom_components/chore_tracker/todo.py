@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
 from homeassistant.core import HomeAssistant
@@ -72,8 +72,20 @@ class ChoreTrackerTodoList(CoordinatorEntity[ChoreTrackerCoordinator], TodoListE
             person_name = person_entity_id
 
         self._attr_name = f"{person_name} tasks and chores"
-        # The cards use this to find the tracked people and their lists
-        self._attr_extra_state_attributes = {"person_entity_id": person_entity_id}
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the attributes that the cards use.
+
+        The person is how they find the tracked people and their lists. The tasks
+        that are up for grabs are in no list, so this tells when they change.
+        """
+        return {
+            "person_entity_id": self._person_entity_id,
+            "up_for_grabs": [
+                item.summary for item in self.coordinator.get_person_tasks(None)
+            ],
+        }
 
     @property
     def todo_items(self) -> list[TodoItem]:

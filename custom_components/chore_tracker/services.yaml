@@ -22,8 +22,8 @@ assign_chore:
           max: 1000
     person:
       name: Assigned to
-      description: Person to assign this chore to
-      required: true
+      description: Person to assign this chore to. Leave empty to put it up for grabs
+      required: false
       selector:
         entity:
           domain: person
@@ -59,7 +59,7 @@ assign_chore:
         text:
     up_for_grabs:
       name: Up for grabs
-      description: Anyone can claim this chore
+      description: Anyone can claim this chore. It has no person until then
       required: false
       default: false
       selector:
@@ -111,8 +111,8 @@ create_task:
           max: 1000
     person:
       name: Assigned to
-      description: Person to assign this task to
-      required: true
+      description: Person to assign this task to. Leave empty to put it up for grabs
+      required: false
       selector:
         entity:
           domain: person
@@ -498,7 +498,7 @@ update_task:
         text:
     up_for_grabs:
       name: Up for grabs
-      description: Anyone can claim this task
+      description: Anyone can claim this task. It has no person until then
       required: false
       selector:
         boolean:
