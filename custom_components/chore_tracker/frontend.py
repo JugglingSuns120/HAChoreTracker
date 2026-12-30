@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
@@ -126,7 +127,7 @@ async def _async_register_lovelace_resources(
     card_files: list[str],
     version: str,
 ) -> list[str]:
-    """Register card files as Lovelace resources.
+    """Register card files as Lovelace resources, or update their version.
 
     Returns list of resource IDs that were created.
     """
@@ -149,24 +150,24 @@ async def _async_register_lovelace_resources(
         )
         return resource_ids
 
-    # Ensure resources are loaded
-    if not resources.loaded:
-        await resources.async_load()
+    # Loads the collection and marks it as loaded, which async_load does not
+    await resources.async_get_info()
 
-    # Get existing resource URLs to avoid duplicates
-    existing_urls: set[str] = set()
+    # Group by URL without the version, so resources from older versions match
+    existing: dict[str, list[dict[str, Any]]] = {}
     for item in resources.async_items():
-        # Strip version param from URL for comparison
-        url = item.get("url", "")
-        base_url = url.split("?")[0]
-        existing_urls.add(base_url)
+        existing.setdefault(item["url"].split("?")[0], []).append(item)
 
     for card_file in card_files:
         base_url = f"{URL_BASE}/{card_file}"
         url = f"{base_url}?v={version}"
 
-        if base_url in existing_urls:
-            _LOGGER.debug("Resource already registered: %s", base_url)
+        if base_url in existing:
+            for item in existing[base_url]:
+                if item["url"] != url:
+                    # Browsers keep using their cached card until the URL changes
+                    await resources.async_update_item(item["id"], {"url": url})
+                    _LOGGER.debug("Updated Lovelace resource: %s", url)
             continue
 
         try:
